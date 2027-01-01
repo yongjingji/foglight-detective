@@ -41,6 +41,8 @@ cases.forEach((c) => {
   const allHotspots = c.scenes.flatMap((s) => s.hotspots.map((h) => ({ scene: s, hotspot: h })));
   const hotspotIds = allHotspots.map((entry) => entry.hotspot.id);
   const keyIds = c.evidence.filter((e) => e.key).map((e) => e.id);
+  const claimIds = new Set((c.timeClaims || []).map((claim) => claim.id));
+  const challengeIds = new Set((c.challenges || []).map((challenge) => challenge.id));
 
   checkUnique(cid, c.evidence.map((e) => e.id), "证物 ID");
   checkUnique(cid, suspectIds.size ? [...suspectIds] : [], "嫌疑人 ID");
@@ -72,6 +74,41 @@ cases.forEach((c) => {
   if (!c.reward || !c.reward.badgeId || !c.reward.badgeName || !c.reward.friendNote) {
     fail(cid, "缺少结案奖励 reward");
   }
+  if (!Array.isArray(c.timeClaims) || c.timeClaims.length < 4) {
+    fail(cid, "可记入小本本的时间证言过少");
+  }
+  checkUnique(cid, (c.timeClaims || []).map((claim) => claim.id), "时间证言 ID");
+  (c.timeClaims || []).forEach((claim) => {
+    if (!claim.time || !claim.text || !Number.isFinite(claim.minutes)) {
+      fail(cid, `时间证言 ${claim.id} 字段不完整`);
+    }
+    if (!suspectIds.has(claim.suspectId)) {
+      fail(cid, `时间证言 ${claim.id} 引用了未知嫌疑人 ${claim.suspectId}`);
+    }
+  });
+  if (!Array.isArray(c.challenges) || c.challenges.length === 0) {
+    fail(cid, "缺少可质疑的谎言 challenges");
+  }
+  checkUnique(cid, (c.challenges || []).map((challenge) => challenge.id), "质疑点 ID");
+  (c.challenges || []).forEach((challenge) => {
+    const claim = (c.timeClaims || []).find((item) => item.id === challenge.claimId);
+    if (!claim) fail(cid, `质疑点 ${challenge.id} 引用了不存在的时间证言 ${challenge.claimId}`);
+    if (!Array.isArray(challenge.acceptEvidence) || challenge.acceptEvidence.length === 0) {
+      fail(cid, `质疑点 ${challenge.id} 没有可接受的证物`);
+    }
+    (challenge.acceptEvidence || []).forEach((id) => {
+      if (!evIds.has(id)) fail(cid, `质疑点 ${challenge.id} 接受不存在的证物 ${id}`);
+    });
+    if (!Array.isArray(challenge.truthLines) || challenge.truthLines.length === 0) {
+      fail(cid, `质疑点 ${challenge.id} 缺少真话台词`);
+    }
+    (challenge.unlockEvidence || []).forEach((id) => {
+      if (!evIds.has(id)) fail(cid, `质疑点 ${challenge.id} 解锁不存在的证物 ${id}`);
+    });
+    (challenge.unlockClaims || []).forEach((id) => {
+      if (!claimIds.has(id)) fail(cid, `质疑点 ${challenge.id} 解锁不存在的时间证言 ${id}`);
+    });
+  });
   if (!c.scenes.length) fail(cid, "没有现场");
   c.scenes.forEach((scene) => {
     if (!scene.intro || !scene.art || !scene.alt) fail(cid, `现场 ${scene.id} 缺少介绍或插画`);
@@ -134,6 +171,9 @@ cases.forEach((c) => {
       (t.unlockEvidence || []).forEach((id) => {
         if (!evIds.has(id)) fail(cid, `话题 ${key} 解锁不存在的证物 ${id}`);
       });
+      (t.timeline || []).forEach((id) => {
+        if (!claimIds.has(id)) fail(cid, `话题 ${key} 引用了不存在的时间证言 ${id}`);
+      });
     });
     Object.entries(s.reactions || {}).forEach(([evidenceId, reaction]) => {
       if (!evIds.has(evidenceId)) fail(cid, `嫌疑人 ${s.id} 对不存在的证物 ${evidenceId} 有反应`);
@@ -142,6 +182,9 @@ cases.forEach((c) => {
       }
       (reaction.unlockEvidence || []).forEach((id) => {
         if (!evIds.has(id)) fail(cid, `反应 ${s.id}:${evidenceId} 解锁不存在的证物 ${id}`);
+      });
+      (reaction.timeline || []).forEach((id) => {
+        if (!claimIds.has(id)) fail(cid, `反应 ${s.id}:${evidenceId} 引用了不存在的时间证言 ${id}`);
       });
     });
     if (!s.defaultReaction || !s.defaultReaction.length) fail(cid, `嫌疑人 ${s.id} 缺少通用反应`);
@@ -166,6 +209,33 @@ cases.forEach((c) => {
     if (!item.time || !item.text) fail(cid, `时间线第 ${i + 1} 项不完整`);
   });
   if (!solution.epilogue) fail(cid, "缺少后日谈");
+  if (!solution.ending || !Array.isArray(solution.ending.good) || solution.ending.good.length < 4) {
+    fail(cid, "缺少真凶自白 ending.good");
+  } else {
+    solution.ending.good.forEach((line, index) => {
+      if (!["narrator", "culprit", "lin", "you"].includes(line.speaker) || !line.text) {
+        fail(cid, `真凶自白第 ${index + 1} 句不完整`);
+      }
+    });
+  }
+  if (
+    !solution.ending ||
+    !solution.ending.bad ||
+    !Array.isArray(solution.ending.bad.wrongCry) ||
+    !solution.ending.bad.wrongCry.length ||
+    !Array.isArray(solution.ending.bad.culpritGloat) ||
+    !solution.ending.bad.culpritGloat.length
+  ) {
+    fail(cid, "缺少误判演出 ending.bad");
+  }
+  if (!Array.isArray(solution.comic) || solution.comic.length !== 4) {
+    fail(cid, "案件还原漫画应为 4 格");
+  } else {
+    solution.comic.forEach((panel, index) => {
+      if (!panel.caption || !panel.art) fail(cid, `漫画第 ${index + 1} 格不完整`);
+      if (!assetExists(panel.art)) fail(cid, `漫画第 ${index + 1} 格插画不存在: ${panel.art}`);
+    });
+  }
   if (!c.hints || !c.hints.ready || !c.hints.tabs || !c.hints.byEvidence) fail(cid, "缺少提示数据");
 
   /* Reachability simulation: from an empty case save, apply every available

@@ -223,7 +223,7 @@ class CDP {
 const saveReadHelper = `
   const readSave = () => {
     try {
-      return JSON.parse(localStorage.getItem("foglight_files_save_v1")) || { cases: {} };
+      return JSON.parse(localStorage.getItem("foglight_files_save_v2")) || { cases: {} };
     } catch {
       return { cases: {} };
     }
@@ -254,9 +254,29 @@ async function runHotspotWalkthrough(cdp, caseId) {
         scene.hotspots.map((hotspot) => ({
           sceneId: scene.id,
           id: hotspot.id,
+          x: hotspot.x,
+          y: hotspot.y,
           requires: hotspot.requiresEvidence || []
         }))
       );
+      /* 先点一处确定没有线索的角落，验证“自己找线索”的提示。 */
+      const firstScene = c.scenes[0];
+      const firstCanvas = q(".scene-canvas[data-scene='" + firstScene.id + "']");
+      if (!firstCanvas) throw new Error("Scene canvas missing for miss-click test");
+      const missPoint = { x: 2, y: 98 };
+      const firstRect = firstCanvas.getBoundingClientRect();
+      firstCanvas.dispatchEvent(
+        new MouseEvent("click", {
+          bubbles: true,
+          cancelable: true,
+          view: window,
+          clientX: firstRect.left + (firstRect.width * missPoint.x) / 100,
+          clientY: firstRect.top + (firstRect.height * missPoint.y) / 100
+        })
+      );
+      await sleep(45);
+      const missMessage = q("#scene-search-status")?.textContent || "";
+      if (q(".modal")) throw new Error("Miss-click unexpectedly opened a hotspot modal");
       const done = new Set();
       for (let guard = 0; guard < 80; guard += 1) {
         const save = readSave();
@@ -267,9 +287,19 @@ async function runHotspotWalkthrough(cdp, caseId) {
         );
         if (!next) break;
         await click(q(".scene-tab[data-scene='" + next.sceneId + "']"));
-        const button = q(".hotspot[data-hotspot='" + next.id + "']");
-        if (!button) throw new Error("Hotspot is missing from the DOM: " + next.id);
-        await click(button, 30);
+        const canvas = q(".scene-canvas[data-scene='" + next.sceneId + "']");
+        if (!canvas) throw new Error("Scene canvas missing for hotspot: " + next.id);
+        const rect = canvas.getBoundingClientRect();
+        canvas.dispatchEvent(
+          new MouseEvent("click", {
+            bubbles: true,
+            cancelable: true,
+            view: window,
+            clientX: rect.left + (rect.width * next.x) / 100,
+            clientY: rect.top + (rect.height * next.y) / 100
+          })
+        );
+        await sleep(40);
         if (!q(".modal .paper-actions [data-action='close-modal']")) {
           throw new Error("Hotspot note did not open for " + next.id);
         }
@@ -281,7 +311,8 @@ async function runHotspotWalkthrough(cdp, caseId) {
         clicked: done.size,
         total: all.length,
         evidence: (save.cases[caseId]?.evidence || []).length,
-        expectedEvidence: c.evidence.length
+        expectedEvidence: c.evidence.length,
+        missMessage
       };
     })()
   `;
@@ -338,6 +369,57 @@ async function runInterrogationWalkthrough(cdp, caseId) {
         }
         if (!any) break;
       }
+      async function recordClaimsForSuspect(id) {
+        await click(q(".suspect-card[data-suspect='" + id + "']"), 12);
+        for (let inner = 0; inner < 20; inner += 1) {
+          const record = q(".claim-btn[data-action='record-claim']");
+          if (!record) break;
+          await click(record, 14);
+        }
+      }
+      let challengeErrorChecked = false;
+      let challengesSolved = 0;
+      for (const challenge of c.challenges || []) {
+        const claim = c.timeClaims.find((item) => item.id === challenge.claimId);
+        if (!claim) throw new Error("Challenge claim missing: " + challenge.id);
+        await click(q(".suspect-card[data-suspect='" + claim.suspectId + "']"), 12);
+        const challengeButton = q(
+          ".claim-challenge[data-action='open-challenge'][data-claim='" + challenge.claimId + "']"
+        );
+        if (!challengeButton) {
+          throw new Error("Challenge button missing for " + challenge.id + " (claim " + challenge.claimId + ")");
+        }
+        await click(challengeButton, 30);
+        if (!q(".modal .picker-item")) {
+          throw new Error("Challenge picker did not open for " + challenge.id);
+        }
+        if (!challengeErrorChecked) {
+          const wrongItem = qa(".modal .picker-item").find(
+            (item) => !challenge.acceptEvidence.includes(item.getAttribute("data-id"))
+          );
+          if (wrongItem) {
+            await click(wrongItem, 40);
+            if (!q(".modal .challenge-error")) {
+              throw new Error("Wrong challenge evidence should show an inline error");
+            }
+            challengeErrorChecked = true;
+          }
+        }
+        const rightItem = q(
+          ".modal .picker-item[data-id='" + challenge.acceptEvidence[0] + "']"
+        );
+        if (!rightItem) {
+          throw new Error(
+            "Challenge evidence not found in picker for " + challenge.id + ": " + challenge.acceptEvidence[0]
+          );
+        }
+        await click(rightItem, 70);
+        if (q(".modal")) throw new Error("Challenge modal should close after a correct challenge");
+        challengesSolved += 1;
+      }
+      for (const suspect of c.suspects) {
+        await recordClaimsForSuspect(suspect.id);
+      }
       const save = readSave();
       const cs = save.cases[caseId] || {};
       const allEvidence = c.evidence.map((ev) => ev.id);
@@ -357,7 +439,13 @@ async function runInterrogationWalkthrough(cdp, caseId) {
         expectedEvidence: c.evidence.length,
         topics: (cs.topics || []).length,
         expectedTopics: topicsTotal,
-        missingPresentation
+        missingPresentation,
+        challengesSolved,
+        expectedChallenges: (c.challenges || []).length,
+        challengeErrorChecked,
+        recordedClaims: (cs.timeline || []).length,
+        heardClaims: (cs.claimsHeard || []).length,
+        expectedClaims: (c.timeClaims || []).length
       };
     })()
   `;
@@ -436,7 +524,10 @@ async function readReport(cdp) {
       truthParagraphs: report.querySelectorAll(".report-main p").length,
       timelineItems: report.querySelectorAll(".report-timeline li").length,
       rewardText: report.querySelector(".report-reward")?.innerText || "",
-      rewardChips: Array.from(report.querySelectorAll(".reward-chip")).map((el) => el.innerText).join(" | ")
+      rewardChips: Array.from(report.querySelectorAll(".reward-chip")).map((el) => el.innerText).join(" | "),
+      hasComic: !!report.querySelector(".report-comic"),
+      comicPanels: report.querySelectorAll(".comic-panel").length,
+      comicCaptions: Array.from(report.querySelectorAll(".comic-panel figcaption p")).map((el) => el.textContent).join(" ")
     };
   })()`);
 }
@@ -458,6 +549,44 @@ async function closeReportAndCheckSolvedTab(cdp) {
     q(".report-actions [data-action='close-modal']").click();
     await sleep(40);
     return { solvedDossier: true, reopened };
+  })()`);
+}
+
+async function playCutscene(cdp, guardLimit = 40) {
+  return cdp.evaluate(`(async () => {
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const q = (selector) => document.querySelector(selector);
+    const seen = [];
+    let guard = 0;
+    while (q(".story-layer") && guard < ${guardLimit}) {
+      guard += 1;
+      await sleep(650);
+      const layer = q(".story-layer");
+      if (!layer) break;
+      const item = {
+        label: layer.getAttribute("aria-label") || "",
+        speaker: q(".story-speaker strong")?.textContent || "",
+        text: q(".story-text")?.textContent || ""
+      };
+      seen.push(item);
+      q(".story-next")?.click();
+      await sleep(420);
+      if (
+        q(".story-layer") &&
+        (q(".story-text")?.textContent || "").trim() === item.text.trim() &&
+        (q(".story-speaker strong")?.textContent || "") === item.speaker
+      ) {
+        q(".story-next")?.click();
+        await sleep(420);
+      }
+    }
+    return {
+      seen,
+      guard,
+      endingClosed: !q(".story-layer"),
+      reportOpen: !!q(".modal .report"),
+      joinedText: seen.map((item) => item.speaker + "：" + item.text).join(" | ")
+    };
   })()`);
 }
 
@@ -558,14 +687,62 @@ async function main() {
       "document.querySelector('.paper-actions [data-action=\"close-modal\"]').click(); true"
     );
     await sleep(120);
+    await cdp.screenshot("04-case1-scene-search.png");
     results.case1Hotspots = await runHotspotWalkthrough(cdp, "clocktower");
     await sleep(300);
     await clearToasts(cdp);
     await cdp.screenshot("04-case1-scene-all-found.png");
+    await openTab(cdp, "deduction");
+    results.case1AccusationLocked = await cdp.evaluate(`(() => {
+      const btn = document.querySelector(".draft-card .btn-block");
+      return {
+        buttonDisabled: btn ? btn.disabled : null,
+        label: document.querySelector(".tab-head h1")?.textContent || "",
+        pendingChips: document.querySelectorAll(".truth-chip.is-pending").length,
+        lockedChips: document.querySelectorAll(".truth-chip.is-locked").length,
+        questionCards: document.querySelectorAll(".question-card").length
+      };
+    })()`);
+    await cdp.screenshot("04b-case1-accusation-locked.png");
     results.case1Interrogation = await runInterrogationWalkthrough(cdp, "clocktower");
-    await sleep(250);
+    await sleep(1100);
     await clearToasts(cdp);
     await cdp.screenshot("05-case1-suspects.png");
+    results.case1History = await cdp.evaluate(`(async () => {
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const q = (selector) => document.querySelector(selector);
+      q(".history-link[data-action='open-history']").click();
+      await sleep(80);
+      const info = {
+        label: q(".modal")?.getAttribute("aria-label") || "",
+        bubbles: document.querySelectorAll(".history-log .bubble").length
+      };
+      q(".modal-actions [data-action='close-modal']").click();
+      await sleep(60);
+      return info;
+    })()`);
+    await openTab(cdp, "notebook");
+    results.case1Notebook = await cdp.evaluate(`(() => {
+      const save = JSON.parse(localStorage.getItem("foglight_files_save_v2"));
+      const cs = save.cases.clocktower;
+      const c = window.FOGLIGHT_CASE_MAP.clocktower;
+      const entries = Array.from(document.querySelectorAll(".notebook-entry"));
+      const times = entries.map((el) => el.querySelector(".notebook-time")?.textContent.trim() || "");
+      const expectedTimes = c.timeClaims
+        .filter((claim) => (cs.timeline || []).includes(claim.id))
+        .sort((a, b) => a.minutes - b.minutes)
+        .map((claim) => claim.time);
+      return {
+        entries: entries.length,
+        recorded: (cs.timeline || []).length,
+        busted: document.querySelectorAll(".notebook-entry.is-busted").length,
+        ordered: JSON.stringify(times) === JSON.stringify(expectedTimes),
+        empty: !!document.querySelector(".notebook-empty"),
+        heardUnrecorded: (cs.claimsHeard || []).filter((id) => !(cs.timeline || []).includes(id)).length,
+        horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 1
+      };
+    })()`);
+    await cdp.screenshot("05b-case1-notebook.png");
     await openTab(cdp, "evidence");
     results.case1EvidenceTab = await cdp.evaluate(
       "({ foundCards: document.querySelectorAll('.ev-card:not(.is-locked)').length, total: window.FOGLIGHT_CASE_MAP.clocktower.evidence.length })"
@@ -578,12 +755,58 @@ async function main() {
     await cdp.evaluate("document.querySelector('.modal .paper-actions [data-action=\"close-modal\"]').click(); true");
     await sleep(80);
     await openTab(cdp, "deduction");
-    results.case1WrongAttempt = await submitWrongThenRight(cdp, "clocktower", "all");
-    await sleep(150);
-    await clearToasts(cdp);
-    await cdp.screenshot("08-case1-deduction-error.png");
-    // After the wrong attempt, the helper already corrected the culprit. Solve now.
-    await submitWrongThenRight(cdp, "clocktower", "solve");
+    const case1Ids = await cdp.evaluate(
+      "(() => { const c = window.FOGLIGHT_CASE_MAP.clocktower; return { wrong: c.suspects.find((s) => s.id !== c.solution.culprit).id, culprit: c.solution.culprit }; })()"
+    );
+    results.case1AccusationReady = await cdp.evaluate(`(() => {
+      const btn = document.querySelector(".draft-card .btn-block");
+      return {
+        buttonDisabled: btn ? btn.disabled : null,
+        exposedChips: document.querySelectorAll(".truth-chip.is-exposed").length,
+        pendingChips: document.querySelectorAll(".truth-chip.is-pending").length,
+        lockedChips: document.querySelectorAll(".truth-chip.is-locked").length,
+        questionCards: document.querySelectorAll(".question-card").length
+      };
+    })()`);
+    await cdp.screenshot("08-case1-accusation.png");
+    await cdp.evaluate(
+      "document.querySelector(\".suspect-option[data-value='" + case1Ids.wrong + "']\").click(); true"
+    );
+    await sleep(120);
+    await cdp.evaluate("document.querySelector('[data-action=\"submit-accusation\"]').click(); true");
+    await sleep(1900);
+    results.case1BadEndingStart = await cdp.evaluate(
+      "({ label: document.querySelector('.story-layer')?.getAttribute('aria-label') || '', speaker: document.querySelector('.story-speaker strong')?.textContent || '', text: document.querySelector('.story-text')?.textContent || '', reportOpen: !!document.querySelector('.modal .report') })"
+    );
+    await cdp.screenshot("08a-case1-bad-ending.png");
+    results.case1BadEnding = await playCutscene(cdp);
+    results.case1AfterBad = await cdp.evaluate(`(() => {
+      const save = JSON.parse(localStorage.getItem("foglight_files_save_v2"));
+      return {
+        modalClosed: !document.querySelector(".story-layer") && !document.querySelector(".modal"),
+        wrongAccusations: save.cases.clocktower.wrongAccusations,
+        solved: save.cases.clocktower.solved
+      };
+    })()`);
+    await cdp.evaluate(
+      "document.querySelector(\".suspect-option[data-value='" + case1Ids.culprit + "']\").click(); true"
+    );
+    await sleep(120);
+    await cdp.evaluate("document.querySelector('[data-action=\"submit-accusation\"]').click(); true");
+    await sleep(1900);
+    results.case1GoodEndingStart = await cdp.evaluate(
+      "({ label: document.querySelector('.story-layer')?.getAttribute('aria-label') || '', speaker: document.querySelector('.story-speaker strong')?.textContent || '', text: document.querySelector('.story-text')?.textContent || '' })"
+    );
+    await cdp.screenshot("08b-case1-good-ending.png");
+    await cdp.evaluate("document.querySelector('.story-next').click(); true");
+    await sleep(160);
+    await cdp.evaluate("document.querySelector('.story-next')?.click(); true");
+    await sleep(2000);
+    results.case1Confession = await cdp.evaluate(
+      "({ speaker: document.querySelector('.story-speaker strong')?.textContent || '', text: document.querySelector('.story-text')?.textContent || '' })"
+    );
+    await cdp.screenshot("08c-case1-confession.png");
+    results.case1GoodEnding = await playCutscene(cdp);
     await sleep(250);
     results.case1Report = await readReport(cdp);
     await cdp.screenshot("09-case1-report.png");
@@ -618,6 +841,28 @@ async function main() {
     await openTab(cdp, "suspects");
     results.case2Interrogation = await runInterrogationWalkthrough(cdp, "gallery");
     await sleep(250);
+    await clearToasts(cdp);
+    await cdp.screenshot("11-case2-suspects.png");
+    await openTab(cdp, "notebook");
+    results.case2Notebook = await cdp.evaluate(`(() => {
+      const save = JSON.parse(localStorage.getItem("foglight_files_save_v2"));
+      const cs = save.cases.gallery;
+      const c = window.FOGLIGHT_CASE_MAP.gallery;
+      const entries = Array.from(document.querySelectorAll(".notebook-entry"));
+      const times = entries.map((el) => el.querySelector(".notebook-time")?.textContent.trim() || "");
+      const expectedTimes = c.timeClaims
+        .filter((claim) => (cs.timeline || []).includes(claim.id))
+        .sort((a, b) => a.minutes - b.minutes)
+        .map((claim) => claim.time);
+      return {
+        entries: entries.length,
+        recorded: (cs.timeline || []).length,
+        busted: document.querySelectorAll(".notebook-entry.is-busted").length,
+        ordered: JSON.stringify(times) === JSON.stringify(expectedTimes),
+        heardUnrecorded: (cs.claimsHeard || []).filter((id) => !(cs.timeline || []).includes(id)).length
+      };
+    })()`);
+    await cdp.screenshot("11b-case2-notebook.png");
     await openTab(cdp, "evidence");
     results.case2EvidenceTab = await cdp.evaluate(
       "({ foundCards: document.querySelectorAll('.ev-card:not(.is-locked)').length, total: window.FOGLIGHT_CASE_MAP.gallery.evidence.length })"
@@ -625,8 +870,28 @@ async function main() {
     await clearToasts(cdp);
     await cdp.screenshot("12-case2-evidence.png");
     await openTab(cdp, "deduction");
-    results.case2WrongAttempt = await submitWrongThenRight(cdp, "gallery", "all");
-    await submitWrongThenRight(cdp, "gallery", "solve");
+    const case2Culprit = await cdp.evaluate(
+      "window.FOGLIGHT_CASE_MAP.gallery.solution.culprit"
+    );
+    results.case2AccusationReady = await cdp.evaluate(`(() => {
+      const btn = document.querySelector(".draft-card .btn-block");
+      return {
+        buttonDisabled: btn ? btn.disabled : null,
+        exposedChips: document.querySelectorAll(".truth-chip.is-exposed").length,
+        lockedChips: document.querySelectorAll(".truth-chip.is-locked").length
+      };
+    })()`);
+    await cdp.evaluate(
+      "document.querySelector(\".suspect-option[data-value='" + case2Culprit + "']\").click(); true"
+    );
+    await sleep(100);
+    await cdp.evaluate("document.querySelector('[data-action=\"submit-accusation\"]').click(); true");
+    await sleep(1900);
+    results.case2GoodEndingStart = await cdp.evaluate(
+      "({ label: document.querySelector('.story-layer')?.getAttribute('aria-label') || '', speaker: document.querySelector('.story-speaker strong')?.textContent || '', text: document.querySelector('.story-text')?.textContent || '' })"
+    );
+    await cdp.screenshot("12b-case2-good-ending.png");
+    results.case2GoodEnding = await playCutscene(cdp);
     await sleep(250);
     results.case2Report = await readReport(cdp);
     await cdp.screenshot("13-case2-report.png");
@@ -643,7 +908,7 @@ async function main() {
     );
     await sleep(1300);
     results.homeSolved = await cdp.evaluate(`(() => {
-      const save = JSON.parse(localStorage.getItem("foglight_files_save_v1"));
+      const save = JSON.parse(localStorage.getItem("foglight_files_save_v2"));
       const profile = save.profile || { solved: {} };
       const reputation = Object.values(profile.solved).reduce((sum, item) => sum + (item.reputation || 0), 0);
       return {
@@ -671,7 +936,7 @@ async function main() {
 
     /* ------------------- Rank perk: free first hint --------------------- */
     await cdp.evaluate(`(() => {
-      const key = "foglight_files_save_v1";
+      const key = "foglight_files_save_v2";
       const save = JSON.parse(localStorage.getItem(key));
       const cs = save.cases.gallery;
       cs.evidence = [];
@@ -679,6 +944,10 @@ async function main() {
       cs.topics = [];
       cs.presented = [];
       cs.logs = {};
+      cs.claimsHeard = [];
+      cs.timeline = [];
+      cs.challenges = [];
+      cs.wrongAccusations = 0;
       cs.verdict = { culprit: "", method: "", motive: "" };
       cs.wrongSubmits = 0;
       cs.hintsUsed = 0;
@@ -710,7 +979,7 @@ async function main() {
     await cdp.evaluate("document.querySelector('.icon-btn[data-action=\"open-hint\"]').click(); true");
     await sleep(180);
     results.freeHint = await cdp.evaluate(`(() => {
-      const save = JSON.parse(localStorage.getItem("foglight_files_save_v1"));
+      const save = JSON.parse(localStorage.getItem("foglight_files_save_v2"));
       const cs = save.cases.gallery;
       return {
         open: !!document.querySelector(".modal .hint-card"),
@@ -734,7 +1003,7 @@ async function main() {
     );
     await sleep(200);
     results.resetSolvedCase = await cdp.evaluate(`(() => {
-      const save = JSON.parse(localStorage.getItem("foglight_files_save_v1"));
+      const save = JSON.parse(localStorage.getItem("foglight_files_save_v2"));
       const profile = save.profile || { solved: {} };
       const reputation = Object.values(profile.solved).reduce((sum, item) => sum + (item.reputation || 0), 0);
       return {
@@ -779,10 +1048,22 @@ async function main() {
     );
     await sleep(120);
     results.mobileBriefingClosed = await cdp.evaluate("!document.querySelector('.modal')");
-    await cdp.screenshot("18-mobile-scene.png");
-    await cdp.evaluate(
-      "document.querySelector('.hotspot[data-hotspot=\"h_workshop_cabinet\"]').click(); true"
+    results.mobileSceneSearch = await cdp.evaluate(
+      "({ visibleHotspotMarkers: document.querySelectorAll('.hotspot').length, status: document.querySelector('#scene-search-status')?.textContent || '' })"
     );
+    await cdp.screenshot("18-mobile-scene.png");
+    await cdp.evaluate(`(() => {
+      const canvas = document.querySelector(".scene-canvas");
+      const rect = canvas.getBoundingClientRect();
+      canvas.dispatchEvent(new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        view: window,
+        clientX: rect.left + rect.width * 0.45,
+        clientY: rect.top + rect.height * 0.325
+      }));
+      return true;
+    })()`);
     await sleep(150);
     await cdp.screenshot("19-mobile-hotspot-note.png");
     await cdp.evaluate(
@@ -797,7 +1078,7 @@ async function main() {
     await cdp.evaluate(
       "document.querySelector('.topic-chip.is-open:not(.is-asked)').click(); true"
     );
-    await sleep(180);
+    await sleep(900);
     await clearToasts(cdp);
     await cdp.screenshot("20-mobile-suspects.png");
     results.mobileSuspects = await cdp.evaluate(
@@ -822,12 +1103,20 @@ async function main() {
       "({ foundCards: document.querySelectorAll('.ev-card:not(.is-locked)').length, lockedCards: document.querySelectorAll('.ev-card.is-locked').length, horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 1 })"
     );
     await cdp.evaluate(
+      "document.querySelector('.mobile-nav-item[data-tab=\"notebook\"]').click(); true"
+    );
+    await sleep(180);
+    results.mobileNotebook = await cdp.evaluate(
+      "({ activeTab: document.querySelector('.mobile-nav-item.is-active')?.getAttribute('data-tab'), empty: !!document.querySelector('.notebook-empty'), entries: document.querySelectorAll('.notebook-entry').length, heardUnrecorded: (() => { const save = JSON.parse(localStorage.getItem('foglight_files_save_v2')); const cs = save.cases.clocktower; return (cs.claimsHeard || []).filter((id) => !(cs.timeline || []).includes(id)).length; })(), horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 1 })"
+    );
+    await cdp.screenshot("22b-mobile-notebook.png");
+    await cdp.evaluate(
       "document.querySelector('.mobile-nav-item[data-tab=\"deduction\"]').click(); true"
     );
     await sleep(180);
     await cdp.screenshot("23-mobile-deduction.png");
     results.mobileDeduction = await cdp.evaluate(
-      "({ activeTab: document.querySelector('.mobile-nav-item.is-active')?.getAttribute('data-tab'), questionCards: document.querySelectorAll('.question-card').length, submitDisabled: document.querySelector('.draft-card .btn-block')?.disabled, horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 1 })"
+      "({ activeTab: document.querySelector('.mobile-nav-item.is-active')?.getAttribute('data-tab'), questionCards: document.querySelectorAll('.question-card').length, chainCards: document.querySelectorAll('.chain-card').length, truthChips: document.querySelectorAll('.truth-chip').length, submitDisabled: document.querySelector('.draft-card .btn-block')?.disabled, horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 1 })"
     );
 
     /* -------------------- Hints, reset and sound toggle ------------------- */
@@ -836,7 +1125,7 @@ async function main() {
     );
     await sleep(150);
     results.mobileHint = await cdp.evaluate(`(() => {
-      const save = JSON.parse(localStorage.getItem("foglight_files_save_v1"));
+      const save = JSON.parse(localStorage.getItem("foglight_files_save_v2"));
       return {
         open: !!document.querySelector(".modal .hint-card"),
         hintsUsed: save.cases.clocktower.hintsUsed,
@@ -862,7 +1151,7 @@ async function main() {
     );
     await sleep(80);
     results.resetCancelKeepsProgress = await cdp.evaluate(`(() => {
-      const save = JSON.parse(localStorage.getItem("foglight_files_save_v1"));
+      const save = JSON.parse(localStorage.getItem("foglight_files_save_v2"));
       return {
         modalClosed: !document.querySelector(".modal"),
         evidence: save.cases.clocktower.evidence.length
@@ -877,7 +1166,7 @@ async function main() {
     );
     await sleep(150);
     results.mobileReset = await cdp.evaluate(`(() => {
-      const save = JSON.parse(localStorage.getItem("foglight_files_save_v1"));
+      const save = JSON.parse(localStorage.getItem("foglight_files_save_v2"));
       const cs = save.cases.clocktower;
       return {
         modalClosed: !document.querySelector(".modal"),
@@ -890,21 +1179,21 @@ async function main() {
       };
     })()`);
     results.soundBefore = await cdp.evaluate(
-      "JSON.parse(localStorage.getItem('foglight_files_save_v1')).settings.sound"
+      "JSON.parse(localStorage.getItem('foglight_files_save_v2')).settings.sound"
     );
     await cdp.evaluate(
       "document.querySelector('.icon-btn[data-action=\"toggle-sound\"]').click(); true"
     );
     await sleep(120);
     results.soundAfterOn = await cdp.evaluate(
-      "JSON.parse(localStorage.getItem('foglight_files_save_v1')).settings.sound"
+      "JSON.parse(localStorage.getItem('foglight_files_save_v2')).settings.sound"
     );
     await cdp.evaluate(
       "document.querySelector('.icon-btn[data-action=\"toggle-sound\"]').click(); true"
     );
     await sleep(120);
     results.soundAfterOff = await cdp.evaluate(
-      "JSON.parse(localStorage.getItem('foglight_files_save_v1')).settings.sound"
+      "JSON.parse(localStorage.getItem('foglight_files_save_v2')).settings.sound"
     );
 
     results.pageErrors = cdp.errors;
@@ -924,26 +1213,52 @@ async function main() {
     check(results.homeFresh?.fame === "0", "fresh profile should start with 0 reputation");
     check(results.homeFresh?.emptySeals === 2, "fresh profile should show 2 locked seals");
     check(results.homeFresh?.incomingCount === 3 && results.homeFresh?.lockedIncoming === 3, "fresh profile should show 3 locked incoming previews");
-    check(results.navigation?.hash === "#/case/clocktower" && results.navigation?.storyOpen === true, "real click on the hero CTA should navigate and open the opening story");
+    check(results.navigation?.hash === "#/case/clocktower" && results.navigation?.storyOpen === true, "real click on the top start button should navigate and open the opening story");
     check(results.case1StoryAdvance?.before === "01 / 12" && results.case1StoryAdvance?.after === "02 / 12" && results.case1StoryAdvance?.speaker === "林渡", "story should advance from line 1 to line 2 (Lin Du)");
     check(results.case1Hotspots?.clicked === 14 || results.case1Hotspots?.clicked === results.case1Hotspots?.total, "case 1 hotspots not all clicked");
+    check((results.case1Hotspots?.missMessage || "").includes("应该还有些我们没注意到的线索"), "missed scene search should hint that more clues remain");
+    check(results.case1AccusationLocked?.buttonDisabled === true && results.case1AccusationLocked?.pendingChips === 0 && results.case1AccusationLocked?.lockedChips === results.case1Interrogation?.expectedChallenges && results.case1AccusationLocked?.questionCards === 1, "accusation should stay locked before evidence and lies are resolved");
     check(results.case1Interrogation?.missingPresentation?.length === 0, "case 1 has evidence not presented to every suspect");
     check(results.case1Interrogation?.topics === results.case1Interrogation?.expectedTopics, "case 1 topics not all asked");
+    check(results.case1Interrogation?.challengesSolved === results.case1Interrogation?.expectedChallenges && results.case1Interrogation?.challengeErrorChecked === true, "case 1 lies should be challengeable and solved through the picker");
+    check(results.case1Interrogation?.recordedClaims === 9 && results.case1Interrogation?.heardClaims === 9 && results.case1Interrogation?.expectedClaims === 9, "case 1 time claims should all be heard and recorded");
+    check((results.case1History?.label || "").startsWith("问询完整记录 · ") && results.case1History?.bubbles > 0, "history modal should list the full interrogation record");
+    check(results.case1Notebook?.entries === 9 && results.case1Notebook?.busted === 2 && results.case1Notebook?.ordered === true && results.case1Notebook?.empty === false && results.case1Notebook?.heardUnrecorded === 0 && results.case1Notebook?.horizontalOverflow === false, "notebook should show a complete, time-sorted timeline with busted lies");
     check(results.case1EvidenceTab?.foundCards === 19, "case 1 evidence tab should show 19 found cards");
+    check(results.case1AccusationReady?.buttonDisabled === true && results.case1AccusationReady?.exposedChips === 2 && results.case1AccusationReady?.lockedChips === 0, "case 1 accusation should be ready but require a suspect selection");
+    check(results.case1BadEndingStart?.label === "误判剧情", "wrong accusation should open the bad-ending cutscene");
+    check(results.case1BadEnding?.endingClosed === true && results.case1BadEnding?.reportOpen === false, "bad ending should close back to the accusation tab without a report");
+    check((results.case1BadEnding?.joinedText || "").includes("不是我") && (results.case1BadEnding?.joinedText || "").includes("钟小满") && (results.case1BadEnding?.joinedText || "").includes("陆老板"), "bad ending should show the wrongly accused crying and the real culprit gloating");
+    check(results.case1AfterBad?.wrongAccusations === 1 && results.case1AfterBad?.solved === false && results.case1AfterBad?.modalClosed === true, "bad accusation should be recorded without solving the case");
+    check(results.case1GoodEndingStart?.label === "结案剧情", "correct accusation should open the good-ending cutscene");
+    check(results.case1Confession?.speaker === "陆老板" && (results.case1Confession?.text || "").includes("钟心是我换的"), "good ending should show the culprit's face and full confession");
+    check(results.case1GoodEnding?.reportOpen === true && (results.case1GoodEnding?.joinedText || "").includes("钟心是我换的") && (results.case1GoodEnding?.joinedText || "").includes("林渡"), "good ending should contain the culprit confession and Lin Du taking them away before the report");
     check(results.case1Report?.stamp === "已结案", "case 1 report stamp missing");
+    check(results.case1Report?.grade === "A", "case 1 with one wrong accusation should be rated A");
     check(results.case1Report?.hasEpilogue, "case 1 report epilogue missing");
+    check(results.case1Report?.hasComic === true && results.case1Report?.comicPanels === 4, "case 1 report should include the 4-panel truth comic");
     check((results.case1Report?.rewardText || "").includes("旧案读者") && (results.case1Report?.rewardText || "").includes("钟楼夜话"), "case 1 report should show reputation, title and seal rewards");
     check(results.briefing?.label === "案情简报", "briefing should open after skipping the case 1 story");
     check(results.case2Story?.open === true && results.case2Briefing?.label === "案情简报", "case 2 story should open first and then lead to the briefing");
     check(results.case2Hotspots?.clicked === results.case2Hotspots?.total, "case 2 hotspots not all clicked");
+    check((results.case2Hotspots?.missMessage || "").includes("应该还有些我们没注意到的线索"), "case 2 missed scene search should hint that more clues remain");
     check(results.case2Interrogation?.missingPresentation?.length === 0, "case 2 has evidence not presented to every suspect");
     check(results.case2Interrogation?.topics === results.case2Interrogation?.expectedTopics, "case 2 topics not all asked");
+    check(results.case2Interrogation?.challengesSolved === results.case2Interrogation?.expectedChallenges && results.case2Interrogation?.challengeErrorChecked === true, "case 2 lies should be challengeable and solved through the picker");
+    check(results.case2Interrogation?.recordedClaims === 7 && results.case2Interrogation?.heardClaims === 7 && results.case2Interrogation?.expectedClaims === 7, "case 2 time claims should all be heard and recorded");
+    check(results.case2Notebook?.entries === 7 && results.case2Notebook?.busted === 3 && results.case2Notebook?.ordered === true && results.case2Notebook?.heardUnrecorded === 0, "case 2 notebook should show its complete sorted timeline");
     check(results.case2EvidenceTab?.foundCards === 15, "case 2 evidence tab should show 15 found cards");
+    check(results.case2AccusationReady?.buttonDisabled === true && results.case2AccusationReady?.exposedChips === 3 && results.case2AccusationReady?.lockedChips === 0, "case 2 accusation should require selecting a suspect");
+    check(results.case2GoodEndingStart?.label === "结案剧情", "case 2 correct accusation should open the good-ending cutscene");
+    check(results.case2GoodEnding?.reportOpen === true && (results.case2GoodEnding?.joinedText || "").includes("真画在车库") && (results.case2GoodEnding?.joinedText || "").includes("林渡"), "case 2 good ending should contain confession and Lin Du");
     check(results.case2Report?.stamp === "已结案", "case 2 report stamp missing");
+    check(results.case2Report?.grade === "S", "case 2 clean solve should be rated S");
+    check(results.case2Report?.hasComic === true && results.case2Report?.comicPanels === 4, "case 2 report should include the 4-panel truth comic");
     check((results.case2Report?.rewardText || "").includes("雾港新锐侦探") && (results.case2Report?.rewardText || "").includes("林渡的协查"), "case 2 report should show the new title and free-hint perk");
     check(results.homeNavigation?.home === true && results.homeNavigation?.hash === "#/" && results.homeNavigation?.solvedCards === 2, "solved-tab home link should navigate back to the home page");
     check(results.homeSolved?.solvedCards === 2, "home should show 2 solved cards");
-    check(results.homeSolved?.reputation === 240, "two A-rated solved cases should grant 240 reputation");
+    check((results.homeSolved?.savedSolved || []).join(",") === "A,S", "case ratings should be remembered as A and S");
+    check(results.homeSolved?.reputation === 260, "one A and one S case should grant 260 reputation");
     check(results.homeSolved?.solvedEntries === 2, "profile should record both solved cases");
     check((results.homeSolved?.profileRank || "").includes("雾港新锐侦探"), "profile should rank up to 雾港新锐侦探");
     check(results.homeSolved?.earnedSeals === 2 && results.homeSolved?.emptySeals === 0, "profile should show both earned seals");
@@ -960,14 +1275,16 @@ async function main() {
     check(results.mobileStory?.open === true && results.mobileStory?.storyOverflow === false, "mobile story should render without horizontal overflow");
     check(results.mobileBriefing?.open === true && results.mobileBriefing?.label === "案情简报", "mobile story skip should lead to the briefing");
     check(results.mobileBriefingClosed === true, "mobile briefing should close");
+    check(results.mobileSceneSearch?.visibleHotspotMarkers === 0 && (results.mobileSceneSearch?.status || "").length > 0, "mobile scene should hide unfound clue markers and show a search hint");
     check(results.mobileSuspects?.activeTab === "suspects", "mobile suspects tab should be active");
     check(results.mobileSuspects?.bubbles > 0, "mobile suspect dialogue should render bubbles");
     check(results.mobileSuspects?.horizontalOverflow === false, "mobile suspects has horizontal overflow");
     check(results.mobileEvidence?.horizontalOverflow === false, "mobile evidence has horizontal overflow");
-    check(results.mobilePicker?.modalLabel === "向沈知微出示证物", "mobile evidence picker should open for the active suspect");
+    check(results.mobileNotebook?.activeTab === "notebook" && results.mobileNotebook?.empty === true && results.mobileNotebook?.entries === 0 && results.mobileNotebook?.heardUnrecorded >= 1 && results.mobileNotebook?.horizontalOverflow === false, "mobile notebook should show an empty timeline with heard-but-unrecorded claims remaining");
+    check(results.mobilePicker?.modalLabel === "向钟小满出示证物", "mobile evidence picker should open for the active suspect");
     check(results.mobilePicker?.items >= 1, "mobile evidence picker should list collected evidence");
     check(results.mobileDeduction?.activeTab === "deduction", "mobile deduction tab should be active");
-    check(results.mobileDeduction?.questionCards === 3, "mobile deduction should show 3 questions");
+    check(results.mobileDeduction?.questionCards === 1 && results.mobileDeduction?.chainCards === 2 && results.mobileDeduction?.truthChips >= 2 && results.mobileDeduction?.submitDisabled === true, "mobile accusation should show one suspect question, two chains and a locked submit button");
     check(results.mobileDeduction?.horizontalOverflow === false, "mobile deduction has horizontal overflow");
     check(results.mobileHint?.open === true, "hint modal should open");
     check(results.mobileHint?.hintsUsed === 1, "hint usage should be persisted");

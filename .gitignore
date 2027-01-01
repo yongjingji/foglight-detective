@@ -7,6 +7,7 @@ tests/pylibs/
 tests/server*.log
 tests/server.pid
 tests/e2e-output.txt
+tests/validate-output.txt
 .browser-profile/
 tools/__pycache__/
 __pycache__/

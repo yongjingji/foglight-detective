@@ -7,7 +7,7 @@
   var CASES = window.FOGLIGHT_CASES || [];
   var CASE_MAP = window.FOGLIGHT_CASE_MAP || {};
   var INCOMING = window.FOGLIGHT_INCOMING || [];
-  var STORAGE_KEY = "foglight_files_save_v1";
+  var STORAGE_KEY = "foglight_files_save_v2";
   var CATEGORY_ORDER = ["物证", "书证", "证言", "观察"];
   var CATEGORY_ICON = {
     物证: "fingerprint",
@@ -18,8 +18,9 @@
   var TAB_META = {
     scene: { label: "现场勘查", icon: "search", mobileLabel: "现场" },
     suspects: { label: "嫌疑人问询", icon: "user", mobileLabel: "问询" },
+    notebook: { label: "侦探小本本", icon: "book", mobileLabel: "小本" },
     evidence: { label: "证物档案", icon: "fingerprint", mobileLabel: "证物" },
-    deduction: { label: "推理结案", icon: "scales", mobileLabel: "结案" }
+    deduction: { label: "指认真凶", icon: "scales", mobileLabel: "指认" }
   };
   var GRADE_META = {
     S: { label: "明察秋毫", line: "每一处细节都没有逃过你的眼睛。" },
@@ -182,6 +183,10 @@
       hotspots: [],
       topics: [],
       presented: [],
+      claimsHeard: [],
+      timeline: [],
+      challenges: [],
+      wrongAccusations: 0,
       logs: {},
       verdict: { culprit: "", method: "", motive: "" },
       wrongSubmits: 0,
@@ -276,6 +281,26 @@
     out.presented = uniqueArray(raw.presented).filter(function (key) {
       return presentedKeys.indexOf(key) !== -1;
     });
+    var claimIds = c
+      ? c.timeClaims.map(function (claim) {
+          return claim.id;
+        })
+      : [];
+    var challengeIds = c
+      ? c.challenges.map(function (challenge) {
+          return challenge.id;
+        })
+      : [];
+    out.claimsHeard = uniqueArray(raw.claimsHeard).filter(function (id) {
+      return claimIds.indexOf(id) !== -1;
+    });
+    out.timeline = uniqueArray(raw.timeline).filter(function (id) {
+      return claimIds.indexOf(id) !== -1;
+    });
+    out.challenges = uniqueArray(raw.challenges).filter(function (id) {
+      return challengeIds.indexOf(id) !== -1;
+    });
+    out.wrongAccusations = Math.max(0, parseInt(raw.wrongAccusations, 10) || 0);
     out.logs = logs;
     out.verdict = Object.assign({ culprit: "", method: "", motive: "" }, raw.verdict || {});
     out.wrongSubmits = Math.max(0, parseInt(raw.wrongSubmits, 10) || 0);
@@ -1342,6 +1367,8 @@
     var topicsTotal = allTopicEntries(c).length;
     var foundEvidence = cs.evidence.length;
     var evidenceTotal = c.evidence.length;
+    var claimsTotal = c.timeClaims.length;
+    var gate = getAccusationGate(c, cs);
     var radius = 37;
     var circumference = 2 * Math.PI * radius;
     var dash = (clamp(progress, 0, 100) / 100) * circumference;
@@ -1363,6 +1390,14 @@
         countLabel: "已问"
       },
       {
+        tab: "notebook",
+        icon: "book",
+        label: "侦探小本本",
+        mobile: "小本",
+        count: cs.timeline.length + "/" + claimsTotal,
+        countLabel: "已记"
+      },
+      {
         tab: "evidence",
         icon: "fingerprint",
         label: "证物档案",
@@ -1373,10 +1408,10 @@
       {
         tab: "deduction",
         icon: "scales",
-        label: "推理结案",
-        mobile: "结案",
-        count: cs.solved ? "已结案" : "关键 " + keyFound + "/" + keyList.length,
-        countLabel: "关键"
+        label: "指认真凶",
+        mobile: "指认",
+        count: cs.solved ? "已结案" : gate.ready ? "可指认" : "待查证",
+        countLabel: ""
       }
     ];
     var sidebar = (
@@ -1428,9 +1463,9 @@
             (item.tab === "deduction"
               ? cs.solved
                 ? "已归档"
-                : missingKeys > 0
-                ? "还缺 " + missingKeys + " 项关键线索"
-                : "证据链已闭合"
+                : gate.ready
+                ? "证据与真话都已齐备"
+                : "还差 " + gate.remainingCount + " 项条件"
               : item.countLabel + " " + item.count) +
             "</small></span>" +
             '<span class="nav-dot" aria-hidden="true"></span>' +
@@ -1444,7 +1479,7 @@
       '</span><div><strong>调查手记</strong><p>' +
       (cs.solved
         ? "案子已经合上。你可以回读任何一个现场，或者再翻一次结案报告。"
-        : "把证物出示给嫌疑人，往往比多问一句更有用。带锁的问题，需要一件相关的证物。") +
+        : "听到具体时间，点一下记进小本；如果哪句证言和证物对不上，就当场“质疑”。") +
       "</p></div></div>" +
       '<div class="side-actions">' +
       (c.story
@@ -1574,14 +1609,32 @@
     switch (state.tab) {
       case "suspects":
         return renderSuspectsTab(c, cs);
+      case "notebook":
+        return renderNotebookTab(c, cs);
       case "evidence":
         return renderEvidenceTab(c, cs);
       case "deduction":
-        return renderDeductionTab(c, cs);
+        return renderAccusationTab(c, cs);
       case "scene":
       default:
         return renderSceneTab(c, cs);
     }
+  }
+
+  function getSceneSearchStatus(c, cs, scene, missed) {
+    var found = scene.hotspots.filter(function (hotspot) {
+      return cs.hotspots.indexOf(hotspot.id) !== -1;
+    }).length;
+    if (found >= scene.hotspots.length) return "这一处现场已经看完了。";
+    var available = scene.hotspots.filter(function (hotspot) {
+      return cs.hotspots.indexOf(hotspot.id) === -1 && isHotspotAvailable(hotspot, cs);
+    }).length;
+    if (!available) {
+      return "能看的地方都看过了，应该还有些我们没注意到的线索——也许得先弄明白别的事。";
+    }
+    return missed
+      ? "这里没有发现异常。应该还有些我们没注意到的线索。"
+      : "仔细观察：点击画面中任何你觉得可疑的地方。";
   }
 
   function renderSceneTab(c, cs) {
@@ -1613,19 +1666,19 @@
         );
       })
       .join("");
+    /* 未发现的调查点不再渲染任何高亮标记，玩家需要自己看画面。 */
     var hotspotsHtml = scene.hotspots
       .filter(function (hotspot) {
-        return isHotspotAvailable(hotspot, cs);
+        return cs.hotspots.indexOf(hotspot.id) !== -1;
       })
       .map(function (hotspot) {
-        var found = cs.hotspots.indexOf(hotspot.id) !== -1;
         var labelClasses = "";
         if (hotspot.x > 78) labelClasses += " label-left";
         if (hotspot.x < 22) labelClasses += " label-right";
         if (hotspot.y < 18) labelClasses += " label-bottom";
         return (
           '<button type="button" class="hotspot' +
-          (found ? " is-found" : "") +
+          " is-found" +
           labelClasses +
           '" style="left:' +
           hotspot.x +
@@ -1636,14 +1689,12 @@
           '" data-hotspot="' +
           hotspot.id +
           '" aria-label="' +
-          (found ? "回看" : "调查") +
-          "：" +
+          "回看：" +
           esc(hotspot.title) +
           '"><span class="hotspot-dot">' +
-          (found ? icon("check") : "") +
+          icon("check") +
           '</span><span class="hotspot-label">' +
           esc(hotspot.title) +
-          (found ? "" : "<em>调查</em>") +
           "</span></button>"
         );
       })
@@ -1678,19 +1729,24 @@
             );
           })
           .join("")
-      : '<p class="found-empty">还没有发现。点击画面里的琥珀色光点，从最显眼的地方开始。</p>';
+      : '<p class="found-empty">还没有发现。点击画面里你觉得可疑的地方，从最显眼的物件开始。</p>';
+    var searchStatus = getSceneSearchStatus(c, cs, scene, false);
     return (
       renderTabHead(
         "现场勘查 · SCENE",
         "先看现场，再听人言",
-        "点击画面中的琥珀色光点，把一个角落看清楚。已发现的证物会收进证物夹，也可能成为撬开某张嘴上锁的钥匙。",
+        "现场不会替你标出答案。观察画面，点击你觉得可疑的地方；找到的角落会留下小标记，方便你回头再看。",
         "search"
       ) +
       '<div class="scene-switch" role="tablist" aria-label="切换现场">' +
       sceneTabs +
       "</div>" +
       '<div class="scene-frame">' +
-      '<div class="scene-canvas">' +
+      '<div class="scene-canvas" data-action="search-scene" data-scene="' +
+      scene.id +
+      '" tabindex="0" role="group" aria-label="' +
+      esc(scene.name) +
+      '现场画面：点击你觉得可疑的地方寻找线索">' +
       '<img src="' +
       esc(scene.art) +
       '" alt="' +
@@ -1711,9 +1767,16 @@
       hotspotsHtml +
       '<div class="scene-overlay-bottom"><span class="scene-tip">' +
       icon("search") +
-      ' <span class="scene-tip-text">轻触光点 · 展开现场笔记</span></span></div>' +
+      ' <span class="scene-tip-text">搜查模式 · 点击画面寻找线索</span></span></div>' +
       "</div>" +
       "</div>" +
+      '<div class="scene-search-bar"><div class="scene-search-status" id="scene-search-status" role="status">' +
+      icon("search") +
+      "<span>" +
+      esc(searchStatus) +
+      '</span></div><button type="button" class="text-link scene-hint-link" data-action="open-hint">' +
+      icon("bulb") +
+      " 找不到？看提示</button></div>" +
       '<div class="scene-info-grid">' +
       '<section class="panel-soft scene-brief"><span class="mini-label">现场初勘</span><p>' +
       esc(scene.intro) +
@@ -1735,20 +1798,43 @@
     );
   }
 
-  function renderDialogueLog(c, cs, suspect) {
-    var log = cs.logs[suspect.id] || [];
-    return log
-      .map(function (entry) {
+  function getLatestExchangeEntries(log) {
+    if (!log || !log.length) return [];
+    var start = 0;
+    for (var i = log.length - 1; i >= 0; i -= 1) {
+      if (log[i].kind === "action") {
+        start = i;
+        break;
+      }
+    }
+    return log.slice(start).filter(function (entry) {
+      return entry.kind !== "action";
+    });
+  }
+
+  function renderDialogueEntries(c, cs, suspect, entries, animate) {
+    return entries
+      .map(function (entry, index) {
+        if (entry.kind === "action") return "";
+        var delay = animate
+          ? ' style="animation-delay:' +
+            (entry.kind === "suspect" ? 140 + index * 120 : entry.kind === "evidence" ? 30 : index * 50) +
+            'ms"'
+          : "";
         if (entry.kind === "detective") {
           return (
-            '<div class="msg msg-detective"><div class="bubble">' +
+            '<div class="msg msg-detective"' +
+            delay +
+            '><div class="bubble">' +
             esc(entry.text) +
             "</div></div>"
           );
         }
         if (entry.kind === "suspect") {
           return (
-            '<div class="msg msg-suspect"><span class="msg-avatar"><img src="' +
+            '<div class="msg msg-suspect"' +
+            delay +
+            '><span class="msg-avatar"><img src="' +
             esc(suspect.avatar) +
             '" alt=""></span><div class="bubble">' +
             esc(entry.text) +
@@ -1759,7 +1845,9 @@
           var ev = getEvidence(c, entry.evidenceId);
           if (!ev) return "";
           return (
-            '<div class="msg-evidence"><span class="msg-evidence-icon">' +
+            '<div class="msg-evidence"' +
+            delay +
+            '><span class="msg-evidence-icon">' +
             icon(categoryIcon(ev.category)) +
             '</span><span class="msg-evidence-copy"><small>证物已出示</small><strong>' +
             esc(ev.title) +
@@ -1768,9 +1856,116 @@
             "</div>"
           );
         }
-        return '<div class="msg-note">' + esc(entry.text) + "</div>";
+        return (
+          '<div class="msg-note"' + delay + ">" + esc(entry.text) + "</div>"
+        );
       })
       .join("");
+  }
+
+  function renderDialogueLog(c, cs, suspect, options) {
+    var log = cs.logs[suspect.id] || [];
+    var full = options && options.full;
+    return renderDialogueEntries(
+      c,
+      cs,
+      suspect,
+      full ? log : getLatestExchangeEntries(log),
+      !full
+    );
+  }
+
+  function getClaim(c, id) {
+    return (c.timeClaims || []).find(function (claim) {
+      return claim.id === id;
+    });
+  }
+
+  function getClaimChallenge(c, claimId) {
+    return (c.challenges || []).find(function (challenge) {
+      return challenge.claimId === claimId;
+    });
+  }
+
+  function renderNotebookTab(c, cs) {
+    var claims = (c.timeClaims || []).filter(function (claim) {
+      return cs.timeline.indexOf(claim.id) !== -1;
+    });
+    claims.sort(function (a, b) {
+      return a.minutes - b.minutes;
+    });
+    var heardUnrecorded = cs.claimsHeard.filter(function (id) {
+      return cs.timeline.indexOf(id) === -1;
+    }).length;
+    var exposedCount = cs.challenges.length;
+    var timelineHtml = claims.length
+      ? '<ol class="notebook-timeline">' +
+        claims
+          .map(function (claim) {
+            var suspect = getSuspect(c, claim.suspectId);
+            var challenge = getClaimChallenge(c, claim.id);
+            var busted = !!challenge && cs.challenges.indexOf(challenge.id) !== -1;
+            return (
+              '<li class="notebook-entry' +
+              (busted ? " is-busted" : "") +
+              '"><div class="notebook-time"><strong>' +
+              esc(claim.time) +
+              '</strong></div><span class="notebook-node" aria-hidden="true">' +
+              icon(busted ? "close" : "clock") +
+              '</span><div class="notebook-card"><div class="notebook-card-top"><span class="notebook-source">' +
+              (suspect
+                ? '<img src="' +
+                  esc(suspect.avatar) +
+                  '" alt="">' +
+                  esc(suspect.name) +
+                  " · " +
+                  esc(suspect.role)
+                : "") +
+              "</span>" +
+              (busted ? '<em class="busted-stamp">已戳穿</em>' : "") +
+              "</div><p>" +
+              esc(claim.text) +
+              "</p></div></li>"
+            );
+          })
+          .join("") +
+        "</ol>"
+      : '<div class="notebook-empty"><span class="notebook-empty-icon">' +
+        icon("pencil") +
+        "</span><strong>小本本还是空的</strong><p>去问嫌疑人“昨晚几点、在哪里”。他们说出具体时间时，对话下方会出现可以记入的证言；点一下，就会按时间排在这里。</p>" +
+        (heardUnrecorded
+          ? '<button type="button" class="btn btn-primary" data-action="switch-tab" data-tab="suspects">去问询室记下它们</button>'
+          : "") +
+        "</div>";
+    return (
+      renderTabHead(
+        "侦探小本本 · NOTEBOOK",
+        "谁，在什么时候，做了什么",
+        "把听来的时间排成一条线。它们不一定都是真的——被戳穿的证言会留下记号。",
+        "book"
+      ) +
+      '<section class="notebook-board"><div class="notebook-top"><div><span class="mini-label">证言时间轴</span><h2>你的时间线</h2></div><div class="notebook-count"><strong>' +
+      cs.timeline.length +
+      "<small>/" +
+      (c.timeClaims || []).length +
+      "</small></strong><span>已记录证言</span></div></div>" +
+      '<div class="notebook-summary"><span class="notebook-chip">' +
+      icon("clock") +
+      (heardUnrecorded
+        ? "还有 " + heardUnrecorded + " 条听到的证言没有记入"
+        : "听到的时间证言都已记下") +
+      '</span><span class="notebook-chip">' +
+      icon("scales") +
+      "已戳穿 " +
+      exposedCount +
+      " 条谎话</span>" +
+      (heardUnrecorded
+        ? '<button type="button" class="text-link notebook-go" data-action="switch-tab" data-tab="suspects">回问询室去记 →</button>'
+        : "") +
+      "</div>" +
+      timelineHtml +
+      "</section>"
+    );
   }
 
   function renderSuspectsTab(c, cs) {
@@ -1832,6 +2027,54 @@
         );
       })
       .join("");
+    var heardClaims = (c.timeClaims || [])
+      .filter(function (claim) {
+        return claim.suspectId === suspect.id && cs.claimsHeard.indexOf(claim.id) !== -1;
+      })
+      .sort(function (a, b) {
+        return a.minutes - b.minutes;
+      });
+    var claimsHtml = heardClaims
+      .map(function (claim) {
+        var recorded = cs.timeline.indexOf(claim.id) !== -1;
+        var challenge = getClaimChallenge(c, claim.id);
+        var busted = !!challenge && cs.challenges.indexOf(challenge.id) !== -1;
+        return (
+          '<div class="claim-row' +
+          (busted ? " is-busted" : "") +
+          '"><span class="claim-time">' +
+          esc(claim.time) +
+          '</span><span class="claim-copy">' +
+          esc(claim.text) +
+          (busted ? '<em class="claim-busted">已戳穿</em>' : "") +
+          '</span><span class="claim-actions">' +
+          (recorded
+            ? '<button type="button" class="claim-btn is-recorded" data-action="switch-tab" data-tab="notebook">' +
+              icon("check") +
+              "已记入</button>"
+            : '<button type="button" class="claim-btn" data-action="record-claim" data-claim="' +
+              claim.id +
+              '">' +
+              icon("pencil") +
+              "记入小本</button>") +
+          (challenge && !busted
+            ? '<button type="button" class="claim-btn claim-challenge" data-action="open-challenge" data-claim="' +
+              claim.id +
+              '">' +
+              icon("scales") +
+              "质疑</button>"
+            : "") +
+          "</span></div>"
+        );
+      })
+      .join("");
+    var claimTray =
+      '<div class="claim-tray"><div class="claim-tray-head"><span class="mini-label">' +
+      icon("clock") +
+      ' 听到的时间线</span><span class="mini-count">点一下，记进小本本</span></div>' +
+      (claimsHtml ||
+        '<p class="claim-empty">对话里出现具体时间时，可以在这里把证言记进小本本；如果哪句话和证物对不上，还可以当场“质疑”。</p>') +
+      "</div>";
     return (
       renderTabHead(
         "嫌疑人问询 · INTERROGATION",
@@ -1846,7 +2089,7 @@
       icon("info") +
       " 带锁的话题需要相关证物，或先问清别的事。</div>" +
       "</div>" +
-      '<section class="interrogation" aria-label="问询记录">' +
+      '<section class="interrogation" aria-label="问询对话">' +
       '<header class="suspect-hero"><span class="portrait-lg"><img src="' +
       esc(suspect.avatar) +
       '" alt="' +
@@ -1867,12 +2110,16 @@
       asked +
       "<small>/" +
       total +
-      '</small></strong><span>已问询</span></div></header>' +
-      '<div class="dialogue-log" id="dialogue-log" tabindex="0" aria-label="' +
+      '</small></strong><span>已问询</span><button type="button" class="history-link" data-action="open-history">' +
+      icon("file") +
+      "完整记录</button></div></header>" +
+      '<div class="exchange-head"><span class="mini-label">当前对话</span><span class="exchange-hint">最近一轮问答</span></div>' +
+      '<div class="dialogue-log exchange-stage" id="dialogue-log" tabindex="0" aria-label="' +
       esc(suspect.name) +
       ' 的问询记录">' +
       renderDialogueLog(c, cs, suspect) +
       "</div>" +
+      claimTray +
       '<div class="topic-section"><div class="topic-head"><span class="mini-label">可以追问的话题</span><span class="mini-count">' +
       asked +
       " / " +
@@ -2080,6 +2327,225 @@
     if (!option) return "";
     if (question === "culprit") return option.name;
     return option.short;
+  }
+
+  function getAccusationGate(c, cs) {
+    var keyList = keyEvidenceList(c);
+    var missingKeys = keyList.filter(function (ev) {
+      return cs.evidence.indexOf(ev.id) === -1;
+    });
+    var core = (c.challenges || []).filter(function (challenge) {
+      return challenge.core !== false;
+    });
+    var exposed = core.filter(function (challenge) {
+      return cs.challenges.indexOf(challenge.id) !== -1;
+    });
+    var unexposed = core.filter(function (challenge) {
+      return cs.challenges.indexOf(challenge.id) === -1;
+    });
+    var unheard = unexposed.filter(function (challenge) {
+      return cs.claimsHeard.indexOf(challenge.claimId) === -1;
+    });
+    return {
+      keyList: keyList,
+      missingKeys: missingKeys,
+      missingKeyCount: missingKeys.length,
+      core: core,
+      exposed: exposed,
+      unexposed: unexposed,
+      unheard: unheard,
+      unexposedCount: unexposed.length,
+      unheardCount: unheard.length,
+      ready: missingKeys.length === 0 && unexposed.length === 0,
+      remainingCount: missingKeys.length + unexposed.length
+    };
+  }
+
+  function renderAccusationTab(c, cs) {
+    if (cs.solved) {
+      return (
+        renderTabHead(
+          "推理结案 · CASE CLOSED",
+          "案子已经合上",
+          "真相已经写下，证物也已归档。你还可以重读结案报告，或者回到案卷大厅翻开下一桩案卷。",
+          "flag"
+        ) + renderSolvedDossier(c, cs)
+      );
+    }
+    var gate = getAccusationGate(c, cs);
+    var keyPips = gate.keyList
+      .map(function (ev) {
+        return '<i class="key-pip' + (cs.evidence.indexOf(ev.id) !== -1 ? " is-on" : "") + '"></i>';
+      })
+      .join("");
+    var chainList = gate.keyList
+      .map(function (ev) {
+        var found = cs.evidence.indexOf(ev.id) !== -1;
+        if (found) {
+          return (
+            '<button type="button" class="chain-chip is-found" data-action="open-evidence-detail" data-id="' +
+            ev.id +
+            '">' +
+            icon("check") +
+            " " +
+            esc(ev.title) +
+            "</button>"
+          );
+        }
+        return (
+          '<span class="chain-chip is-missing" aria-label="尚未找到的关键线索">' +
+          icon("lock") +
+          " 尚未找到</span>"
+        );
+      })
+      .join("");
+    var truthList = gate.core
+      .map(function (challenge) {
+        var claim = getClaim(c, challenge.claimId);
+        if (!claim) return "";
+        var heard = cs.claimsHeard.indexOf(claim.id) !== -1;
+        var exposed = cs.challenges.indexOf(challenge.id) !== -1;
+        if (exposed) {
+          return (
+            '<span class="truth-chip is-exposed">' +
+            icon("check") +
+            " 已戳穿：" +
+            esc(claim.time) +
+            " · " +
+            esc(claim.text) +
+            "</span>"
+          );
+        }
+        if (heard) {
+          return (
+            '<button type="button" class="truth-chip is-pending" data-action="open-challenge" data-claim="' +
+            claim.id +
+            '">' +
+            icon("scales") +
+            " 待质疑：" +
+            esc(claim.time) +
+            " · " +
+            esc(claim.text) +
+            "</button>"
+          );
+        }
+        return (
+          '<button type="button" class="truth-chip is-locked" data-action="switch-tab" data-tab="suspects">' +
+          icon("lock") +
+          " 还没听到的那句关键证言——先去问询</button>"
+        );
+      })
+      .join("");
+    var culpritOptions = c.suspects
+      .map(function (suspect) {
+        var selected = cs.verdict.culprit === suspect.id;
+        return (
+          '<button type="button" class="suspect-option' +
+          (selected ? " is-selected" : "") +
+          '" role="radio" aria-checked="' +
+          (selected ? "true" : "false") +
+          '" data-action="set-verdict" data-question="culprit" data-value="' +
+          suspect.id +
+          '"><span class="opt-avatar"><img src="' +
+          esc(suspect.avatar) +
+          '" alt=""></span><span class="opt-body"><strong>' +
+          esc(suspect.name) +
+          "</strong><small>" +
+          esc(suspect.role) +
+          '</small></span><span class="opt-radio">' +
+          (selected ? icon("check") : "") +
+          "</span></button>"
+        );
+      })
+      .join("");
+    var selectedSuspect = cs.verdict.culprit ? getSuspect(c, cs.verdict.culprit) : null;
+    var canSubmit = gate.ready && Boolean(selectedSuspect);
+    var submitLabel = selectedSuspect
+      ? gate.ready
+        ? "正式指认 · " + selectedSuspect.name
+        : "还有疑点没有解决"
+      : "先选一个你确信的人";
+    var chainNote = gate.ready
+      ? '<div class="chain-status is-ready"><span>' +
+        icon("check") +
+        " 关键线索与真话都已齐备。写下你的最终指认。</span></div>"
+      : '<div class="chain-status is-warn"><span>' +
+        icon("info") +
+        " 还差 " +
+        gate.missingKeyCount +
+        " 项关键线索、" +
+        gate.unexposedCount +
+        " 句关键谎言没有解决。</span><button type=\"button\" class=\"text-link\" data-action=\"open-hint\">" +
+        icon("bulb") +
+        " 要一点提示吗？</button></div>";
+    return (
+      renderTabHead(
+        "指认真凶 · ACCUSATION",
+        "现在，你确信是谁？",
+        "把证据和真话都摆到桌上，再写下那个名字。选择错误并不会让案子结束——但会有人为你的判断掉眼泪。",
+        "scales"
+      ) +
+      '<div class="deduction-layout">' +
+      '<div class="deduction-main">' +
+      '<section class="chain-card"><div class="chain-head"><div><span class="mini-label">证据链</span><h2>关键线索 ' +
+      (gate.keyList.length - gate.missingKeyCount) +
+      " / " +
+      gate.keyList.length +
+      '</h2></div><div class="key-progress"><span class="key-pips">' +
+      keyPips +
+      "</span></div></div><div class=\"chain-list\">" +
+      chainList +
+      "</div></section>" +
+      '<section class="chain-card"><div class="chain-head"><div><span class="mini-label">真话链</span><h2>已戳穿 ' +
+      gate.exposed.length +
+      " / " +
+      gate.core.length +
+      '</h2></div></div><div class="truth-list">' +
+      (truthList || "") +
+      "</div>" +
+      chainNote +
+      "</section>" +
+      '<section class="question-card" data-question="culprit"><div class="q-head"><span class="q-no">?</span><div><h2>谁是真凶？</h2><p>这里没有手法和动机的选择题。你只需要回答：是谁。</p></div></div><div class="suspect-options" role="radiogroup" aria-label="真凶">' +
+      culpritOptions +
+      "</div></section>" +
+      "</div>" +
+      '<aside class="draft-card accuse-card" aria-label="最终指认"><div class="draft-top"><span class="eyebrow ink"><i class="eyebrow-dot ink"></i>最终指认</span>' +
+      icon("scales") +
+      "</div><h3>" +
+      (selectedSuspect ? esc(selectedSuspect.name) + "，是你吗？" : "你确信是谁？") +
+      "</h3><dl><div><dt>直接指认</dt><dd" +
+      (selectedSuspect ? "" : ' class="is-empty"') +
+      ">" +
+      (selectedSuspect ? esc(selectedSuspect.name) : "尚未选择") +
+      "</dd></div></dl>" +
+      '<div class="draft-key"><span>关键线索</span><span class="key-pips">' +
+      keyPips +
+      "</span><strong>" +
+      (gate.keyList.length - gate.missingKeyCount) +
+      "/" +
+      gate.keyList.length +
+      "</strong></div>" +
+      '<div class="draft-key"><span>已戳穿谎言</span><strong>' +
+      gate.exposed.length +
+      "/" +
+      gate.core.length +
+      "</strong></div>" +
+      '<button type="button" class="btn btn-seal btn-block" data-action="submit-accusation"' +
+      (canSubmit ? "" : " disabled") +
+      ">" +
+      esc(submitLabel) +
+      icon("arrow-right") +
+      "</button>" +
+      '<p class="draft-note">' +
+      (gate.ready
+        ? "指认错误时，被冤枉的人会当场哭诉，真凶会站在一旁露出笑意；评级也会随之下降。"
+        : "只有关键线索找齐、所有关键谎言都被戳穿，才能写下最终指认。") +
+      "</p>" +
+      '<button type="button" class="text-link" data-action="open-hint">' +
+      icon("bulb") +
+      " 需要一点提示？</button></aside>" +
+      "</div>"
+    );
   }
 
   function renderDeductionTab(c, cs) {
@@ -2351,7 +2817,7 @@
     var opts = options || {};
     if (opts.scrollLog) {
       var log = $("#dialogue-log");
-      if (log) log.scrollTop = log.scrollHeight;
+      if (log) log.scrollTop = 0;
     }
   }
 
@@ -2483,7 +2949,7 @@
       (foundEvidence / totalEvidence) * 16 +
       (foundHotspots / totalHotspots) * 12 +
       (askedTopics / totalTopics) * 14;
-    score -= cs.wrongSubmits * 8 + cs.hintsUsed * 3;
+    score -= cs.wrongSubmits * 8 + cs.hintsUsed * 3 + (cs.wrongAccusations || 0) * 12;
     score = Math.round(clamp(score, 0, 100));
     var grade = score >= 94 ? "S" : score >= 84 ? "A" : score >= 70 ? "B" : "C";
     return {
@@ -2499,9 +2965,16 @@
         keyFound: keyFound,
         keyTotal: keyList.length,
         wrongSubmits: cs.wrongSubmits,
+        wrongAccusations: cs.wrongAccusations || 0,
         hintsUsed: cs.hintsUsed
       }
     };
+  }
+
+  function rememberClaims(cs, ids) {
+    (ids || []).forEach(function (id) {
+      if (cs.claimsHeard.indexOf(id) === -1) cs.claimsHeard.push(id);
+    });
   }
 
   function askTopic(c, cs, suspect, topic) {
@@ -2519,12 +2992,14 @@
     }
     cs.topics.push(key);
     cs.activeSuspect = suspect.id;
+    log.push({ kind: "action" });
     log.push({ kind: "detective", text: topic.q || topic.label });
     (topic.lines || []).forEach(function (line) {
       addLineToLog(log, line);
     });
     if (topic.note) log.push({ kind: "note", text: topic.note });
     var newlyFound = addUnlockedEvidence(c, cs, log, topic.unlockEvidence);
+    rememberClaims(cs, topic.timeline);
     persist();
     renderApp({ keepScroll: true, scrollLog: true });
     if (newlyFound.length) {
@@ -2550,6 +3025,7 @@
     ensureSuspectLog(c, cs, suspect);
     var log = cs.logs[suspect.id];
     cs.presented.push(suspect.id + ":" + evidenceId);
+    log.push({ kind: "action" });
     log.push({ kind: "evidence", evidenceId: evidenceId });
     var reaction =
       (suspect.reactions && suspect.reactions[evidenceId]) || {
@@ -2560,6 +3036,7 @@
     });
     if (reaction.note) log.push({ kind: "note", text: reaction.note });
     var newlyFound = addUnlockedEvidence(c, cs, log, reaction.unlockEvidence);
+    rememberClaims(cs, reaction.timeline);
     state.suspectId = suspect.id;
     state.tab = "suspects";
     state.verdictErrors = {};
@@ -2638,6 +3115,100 @@
     playSound("solve");
   }
 
+  function openGoodEnding(c, cs) {
+    var ending = c.solution.ending || {};
+    var lines = (ending.good || []).slice();
+    openModal({
+      type: "ending",
+      endingKind: "good",
+      caseId: state.caseId,
+      index: 0,
+      script: {
+        label: "结案现场 · 真凶落网",
+        location: "雾灯档案室 · 结案之后",
+        background: c.cover,
+        footerNote: "雾灯档案 · 结案现场",
+        finalLabel: "查看结案报告",
+        lines: lines
+      }
+    });
+  }
+
+  function openBadEnding(c, cs, wrongId) {
+    var bad = (c.solution.ending && c.solution.ending.bad) || null;
+    var wrong = getSuspect(c, wrongId);
+    var culprit = getSuspect(c, c.solution.culprit);
+    if (!bad || !wrong || !culprit) return;
+    var lines = [
+      { speaker: "narrator", text: bad.intro.replace(/\{wrong\}/g, wrong.name) }
+    ];
+    (bad.wrongCry || []).forEach(function (text) {
+      lines.push({ speaker: "wrong", text: text });
+    });
+    lines.push({
+      speaker: "narrator",
+      text: bad.middle.replace(/\{wrong\}/g, wrong.name)
+    });
+    (bad.culpritGloat || []).forEach(function (text) {
+      lines.push({ speaker: "culprit", text: text });
+    });
+    lines.push({
+      speaker: "narrator",
+      text: bad.outro.replace(/\{wrong\}/g, wrong.name)
+    });
+    openModal({
+      type: "ending",
+      endingKind: "bad",
+      caseId: state.caseId,
+      wrongId: wrongId,
+      index: 0,
+      script: {
+        label: "误判 · 错误的指认",
+        location: "案发现场 · 指认之后",
+        background: c.cover,
+        footerNote: "雾灯档案 · 指认现场",
+        finalLabel: "重新指认",
+        lines: lines
+      }
+    });
+  }
+
+  function submitAccusation() {
+    var c = getCase(state.caseId);
+    var cs = getCaseSave(state.caseId, true);
+    if (!c || !cs || cs.solved) return;
+    var gate = getAccusationGate(c, cs);
+    if (!gate.ready) {
+      showToast("关键线索还没找齐，或者还有关键谎言没有戳穿。", "info");
+      return;
+    }
+    var chosen = cs.verdict.culprit;
+    if (!chosen) {
+      showToast("先选一个你确信的人。", "info");
+      return;
+    }
+    if (chosen === c.solution.culprit) {
+      cs.solved = true;
+      cs.completedAt = new Date().toISOString();
+      cs.rating = computeRating(c, cs);
+      cs.reward = grantCaseReward(c, cs);
+      cs.lastTab = "deduction";
+      save.lastCase = state.caseId;
+      state.verdictErrors = {};
+      persist();
+      renderApp();
+      window.scrollTo(0, 0);
+      openGoodEnding(c, cs);
+      playSound("solve");
+    } else {
+      cs.wrongAccusations = (cs.wrongAccusations || 0) + 1;
+      persist();
+      renderApp({ keepScroll: true });
+      playSound("error");
+      openBadEnding(c, cs, chosen);
+    }
+  }
+
   function openHotspot(c, cs, scene, hotspot) {
     if (!isHotspotAvailable(hotspot, cs)) {
       showToast("这里似乎还没有显露出什么。", "info");
@@ -2698,7 +3269,162 @@
       playSound("clue");
     }
     if (newlyAvailable.length > 0) {
-      showToast("现场出现了新的调查点：" + newlyAvailable[0], "search");
+      showToast("你注意到现场似乎还有别的地方值得再看一眼。", "search");
+    }
+  }
+
+  function sceneSearchCandidates(scene, cs) {
+    return scene.hotspots.filter(function (hotspot) {
+      return cs.hotspots.indexOf(hotspot.id) === -1 && isHotspotAvailable(hotspot, cs);
+    });
+  }
+
+  function findSceneHotspot(scene, cs, px, py, rect) {
+    var best = null;
+    var bestDistance = Infinity;
+    sceneSearchCandidates(scene, cs).forEach(function (hotspot) {
+      var dx = px - (rect.width * hotspot.x) / 100;
+      var dy = py - (rect.height * hotspot.y) / 100;
+      var distance = Math.sqrt(dx * dx + dy * dy);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = hotspot;
+      }
+    });
+    return { hotspot: best, distance: bestDistance };
+  }
+
+  function showSceneMiss(c, cs, scene, canvasEl, px, py, rect) {
+    $$(".search-ripple", canvasEl).forEach(function (el) {
+      if (el.parentNode) el.parentNode.removeChild(el);
+    });
+    var ripple = document.createElement("span");
+    ripple.className = "search-ripple";
+    ripple.setAttribute("aria-hidden", "true");
+    ripple.style.left = (px / rect.width) * 100 + "%";
+    ripple.style.top = (py / rect.height) * 100 + "%";
+    canvasEl.appendChild(ripple);
+    window.setTimeout(function () {
+      if (ripple.parentNode) ripple.parentNode.removeChild(ripple);
+    }, 720);
+    var status = document.getElementById("scene-search-status");
+    if (status) {
+      status.classList.add("is-miss");
+      status.innerHTML =
+        icon("search") +
+        "<span>" +
+        esc(getSceneSearchStatus(c, cs, scene, true)) +
+        "</span>";
+    }
+  }
+
+  function handleSceneSearch(c, cs, scene, event, canvasEl) {
+    if (state.modal || state.view !== "play") return;
+    var rect = canvasEl.getBoundingClientRect();
+    var px = event.clientX - rect.left;
+    var py = event.clientY - rect.top;
+    if (px < 0 || py < 0 || px > rect.width || py > rect.height) return;
+    var result = findSceneHotspot(scene, cs, px, py, rect);
+    var coarse =
+      window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+    var threshold = coarse ? 56 : Math.max(48, Math.min(88, rect.width * 0.065));
+    if (result.hotspot && result.distance <= threshold) {
+      openHotspot(c, cs, scene, result.hotspot);
+      return;
+    }
+    showSceneMiss(c, cs, scene, canvasEl, px, py, rect);
+  }
+
+  function keyboardSceneSearch() {
+    var c = getCase(state.caseId);
+    var cs = getCaseSave(state.caseId, true);
+    var scene = c && getScene(c, state.sceneId);
+    if (!c || !cs || !scene || state.modal || state.view !== "play") return;
+    var candidates = sceneSearchCandidates(scene, cs);
+    if (candidates.length) {
+      openHotspot(c, cs, scene, candidates[0]);
+      return;
+    }
+    showToast(getSceneSearchStatus(c, cs, scene, true), "info");
+  }
+
+  function recordClaim(c, cs, claimId) {
+    var claim = getClaim(c, claimId);
+    if (!claim) return;
+    if (cs.timeline.indexOf(claimId) !== -1) {
+      switchTab("notebook");
+      return;
+    }
+    if (cs.claimsHeard.indexOf(claimId) === -1) {
+      showToast("你还没有听到这句证言。", "info");
+      return;
+    }
+    cs.timeline.push(claimId);
+    persist();
+    renderApp({ keepScroll: true });
+    showToast("已记入小本本：" + claim.time + " · " + claim.text, "clue");
+    playSound("clue");
+  }
+
+  function submitChallenge(c, cs, claimId, evidenceId) {
+    if (!state.modal || state.modal.type !== "challenge") return;
+    var claim = getClaim(c, claimId);
+    var challenge = getClaimChallenge(c, claimId);
+    var ev = getEvidence(c, evidenceId);
+    if (!claim || !challenge || !ev) return;
+    if (cs.challenges.indexOf(challenge.id) !== -1) {
+      closeModal(true);
+      renderApp({ keepScroll: true });
+      return;
+    }
+    if (cs.claimsHeard.indexOf(claimId) === -1) {
+      state.modal.error = "你还没有听到这句证言，无从质疑。";
+      renderModal();
+      window.requestAnimationFrame(focusModalFirst);
+      return;
+    }
+    if (cs.evidence.indexOf(evidenceId) === -1) {
+      state.modal.error = "这件证物还没有收入证物夹。";
+      renderModal();
+      window.requestAnimationFrame(focusModalFirst);
+      return;
+    }
+    if (challenge.acceptEvidence.indexOf(evidenceId) === -1) {
+      state.modal.error =
+        "这件证物还不足以推翻这句话。对方只是笑了笑：“这能说明什么？”";
+      renderModal();
+      window.requestAnimationFrame(focusModalFirst);
+      playSound("error");
+      return;
+    }
+    cs.challenges.push(challenge.id);
+    rememberClaims(cs, challenge.unlockClaims);
+    var suspect = getSuspect(c, claim.suspectId);
+    ensureSuspectLog(c, cs, suspect);
+    var log = cs.logs[suspect.id];
+    log.push({ kind: "action" });
+    log.push({ kind: "detective", text: challenge.q || "你说的和这个对不上，怎么解释？" });
+    log.push({ kind: "evidence", evidenceId: evidenceId });
+    (challenge.truthLines || []).forEach(function (line) {
+      addLineToLog(log, line);
+    });
+    if (challenge.note) log.push({ kind: "note", text: challenge.note });
+    var newlyFound = addUnlockedEvidence(c, cs, log, challenge.unlockEvidence);
+    state.suspectId = suspect.id;
+    state.tab = "suspects";
+    cs.activeSuspect = suspect.id;
+    cs.lastTab = "suspects";
+    state.verdictErrors = {};
+    closeModal(true);
+    persist();
+    renderApp({ keepScroll: true, scrollLog: true });
+    if (newlyFound.length) {
+      var unlocked = getEvidence(c, newlyFound[0]);
+      showToast("质疑成功，新证物已收入证物夹：" + (unlocked ? unlocked.title : ""), "clue");
+      playSound("clue");
+    } else {
+      showToast("质疑成功：对方说出了藏在后面的真话。", "clue");
+      playSound("clue");
     }
   }
 
@@ -2711,7 +3437,18 @@
         if (text) list.push({ title: "关于「" + ev.title + "」", text: text });
       });
     } else if (!cs.solved) {
-      list.push({ title: "证据已经齐了", text: c.hints.ready });
+      var gate = getAccusationGate(c, cs);
+      if (gate.unexposed.length > 0) {
+        list.push({
+          title: "还有关键证言没有戳穿",
+          text:
+            "关键线索已经齐了，但还有 " +
+            gate.unexposed.length +
+            " 句关键证言没有解释。去问询室，看看谁的时间线不对劲，点那句证言旁边的“质疑”，用对得上的证物反驳它。"
+        });
+      } else {
+        list.push({ title: "证据与真话都齐了", text: c.hints.ready });
+      }
     }
     var tabText = c.hints && c.hints.tabs ? c.hints.tabs[state.tab] : "";
     if (tabText) list.push({ title: TAB_META[state.tab].label + "的小提示", text: tabText });
@@ -2929,9 +3666,7 @@
       unlocked.length > 0
         ? '<div class="reveal-note">' +
           icon("search") +
-          "<span>你注意到别处也有异样：<strong>" +
-          unlocked.map(esc).join("、") +
-          "</strong>。收起笔记后，回现场找找看。</span></div>"
+          "<span>你注意到别处似乎也有异样。收起笔记后，回现场再仔细找找。</span></div>"
         : "";
     return modalShell(
       '<div class="paper-top"><span class="paper-from">' +
@@ -3046,6 +3781,88 @@
     );
   }
 
+  function renderHistoryModal(c, cs, modal) {
+    var suspect = getSuspect(c, modal.suspectId);
+    if (!suspect) return "";
+    ensureSuspectLog(c, cs, suspect);
+    return modalShell(
+      '<div class="modal-head"><span class="eyebrow"><i class="eyebrow-dot"></i>问询完整记录</span><h2>' +
+        esc(suspect.name) +
+        '</h2><p>' +
+        esc(suspect.role) +
+        '。这里保留全部问答；主界面只显示最近一轮，以免对话越滚越长。</p></div>' +
+        '<div class="history-log" tabindex="0" aria-label="' +
+        esc(suspect.name) +
+        ' 的完整问询记录">' +
+        renderDialogueLog(c, cs, suspect, { full: true }) +
+        '</div><div class="modal-actions"><button type="button" class="btn btn-primary" data-action="close-modal" data-autofocus>收起记录' +
+        icon("check") +
+        "</button></div>",
+      { tone: "dark", size: "modal-picker", label: "问询完整记录 · " + suspect.name }
+    );
+  }
+
+  function renderChallengeModal(c, cs, modal) {
+    var claim = getClaim(c, modal.claimId);
+    var challenge = getClaimChallenge(c, modal.claimId);
+    if (!claim || !challenge) return "";
+    var suspect = getSuspect(c, claim.suspectId);
+    var available = c.evidence.filter(function (ev) {
+      return cs.evidence.indexOf(ev.id) !== -1;
+    });
+    var firstMarked = false;
+    var items = available
+      .map(function (ev) {
+        var auto = "";
+        if (!firstMarked) {
+          firstMarked = true;
+          auto = " data-autofocus";
+        }
+        return (
+          '<button type="button" class="picker-item" data-action="submit-challenge" data-id="' +
+          ev.id +
+          '"' +
+          auto +
+          '><span class="picker-icon">' +
+          icon(categoryIcon(ev.category)) +
+          '</span><span class="picker-copy"><strong>' +
+          esc(ev.title) +
+          "</strong><small>" +
+          esc(ev.category) +
+          " · " +
+          esc(ev.short) +
+          '</small></span><span class="picker-state">用它质疑 ' +
+          icon("arrow-right") +
+          "</span></button>"
+        );
+      })
+      .join("");
+    return modalShell(
+      '<div class="modal-head"><span class="eyebrow"><i class="eyebrow-dot"></i>提出质疑</span><h2>“' +
+        esc(claim.text) +
+        '”</h2><p>' +
+        esc(suspect ? suspect.name + "：" : "") +
+        "「" +
+        esc(claim.time) +
+        "」" +
+        (modal.error
+          ? '</p><div class="challenge-error">' +
+            icon("alert") +
+            " " +
+            esc(modal.error) +
+            "</div>"
+          : "</p>") +
+        "</div>" +
+        (items
+          ? '<div class="picker-grid">' + items + "</div>"
+          : '<div class="empty-state dark">证物夹还是空的，先去现场找找能推翻这句话的东西。</div>') +
+        '<div class="modal-foot"><span class="modal-footnote">' +
+        icon("info") +
+        " 质疑错了不会有惩罚，但只有对得上的那件证物，才能让他改口。</span></div>",
+      { tone: "dark", size: "modal-picker", label: "质疑 " + (suspect ? suspect.name : "") + " 的证言" }
+    );
+  }
+
   function renderHintModal(c, cs) {
     var list = getHintList(c, cs);
     var index = clamp(state.hintIndex, 0, list.length - 1);
@@ -3155,7 +3972,11 @@
         label: "问询",
         small: "/" + (stats.topicsTotal || allTopicEntries(c).length)
       },
-      { value: stats.wrongSubmits != null ? stats.wrongSubmits : cs.wrongSubmits, label: "报告退回" },
+      {
+        value:
+          stats.wrongAccusations != null ? stats.wrongAccusations : cs.wrongAccusations || 0,
+        label: "误判次数"
+      },
       { value: stats.hintsUsed != null ? stats.hintsUsed : cs.hintsUsed, label: "使用提示" }
     ];
     var statHtml = statItems
@@ -3234,6 +4055,26 @@
         esc(currentProfile.rank.title) +
         "</em></div></div></section>";
     }
+    var comic = solution.comic || [];
+    var comicHtml = comic.length
+      ? '<section class="report-comic"><div class="comic-head"><span class="mini-label ink">案件还原</span><span class="comic-tag">四格漫画 · 那天晚上发生了什么</span></div><div class="comic-grid">' +
+        comic
+          .map(function (panel, index) {
+            return (
+              '<figure class="comic-panel"><div class="comic-img"><img src="' +
+              esc(panel.art) +
+              '" alt="" style="object-position:' +
+              esc(panel.position || "50% 50%") +
+              '"></div><figcaption><span>0' +
+              (index + 1) +
+              "</span><p>" +
+              esc(panel.caption) +
+              "</p></figcaption></figure>"
+            );
+          })
+          .join("") +
+        "</div></section>"
+      : "";
     return modalShell(
       '<article class="report">' +
         '<header class="report-head"><div><span class="eyebrow ink"><i class="eyebrow-dot ink"></i>结案报告 · CASE CLOSED</span><h2>' +
@@ -3253,6 +4094,7 @@
         esc(motive.short) +
         "</span></div>" +
         rewardHtml +
+        comicHtml +
         '<div class="report-grid"><div class="report-main"><h3>真相</h3>' +
         truth +
         '<h3>后日谈</h3><p class="report-epilogue">' +
@@ -3301,19 +4143,47 @@
     return { name: "旁白", role: "", avatar: null, narrator: true };
   }
 
+  function getModalCutscene(c, modal) {
+    if (modal && modal.type === "ending") return modal.script;
+    return c && c.story;
+  }
+
+  function resolveCutsceneSpeaker(c, modal, speaker) {
+    if (speaker === "culprit") {
+      var culprit = getSuspect(c, c.solution.culprit);
+      return culprit
+        ? { name: culprit.name, role: culprit.role, avatar: culprit.avatar }
+        : { name: "真凶", role: "", avatar: null };
+    }
+    if (speaker === "wrong") {
+      var wrong = getSuspect(c, modal && modal.wrongId);
+      return wrong
+        ? { name: wrong.name, role: wrong.role, avatar: wrong.avatar }
+        : { name: "被指认的人", role: "", avatar: null };
+    }
+    return storySpeakerInfo(speaker);
+  }
+
   function renderStoryModal(c, cs, modal) {
-    var story = c.story;
+    var story = getModalCutscene(c, modal);
     if (!story || !Array.isArray(story.lines) || story.lines.length === 0) return "";
     var index = clamp(parseInt(modal.index, 10) || 0, 0, story.lines.length - 1);
     var line = story.lines[index];
-    var who = storySpeakerInfo(line.speaker);
+    var who = resolveCutsceneSpeaker(c, modal, line.speaker);
     var isLast = index >= story.lines.length - 1;
+    var isEnding = modal.type === "ending";
+    var isGoodEnding = isEnding && modal.endingKind === "good";
+    var ariaLabel = isEnding ? (isGoodEnding ? "结案剧情" : "误判剧情") : "开场剧情";
+    var skipLabel = isEnding ? (isGoodEnding ? "跳过自白" : "跳过") : "跳过剧情";
+    var finalLabel = isLast ? story.finalLabel || "翻开案卷" : story.nextLabel || "继续";
     var portraitHtml = "";
     if (who.avatar) {
       portraitHtml =
         '<div class="story-portrait is-lin"><img src="' +
         esc(who.avatar) +
-        '" alt="林渡"><span class="story-portrait-name">' +
+        '" alt="' +
+        esc(who.name) +
+        '"><span class="story-portrait-name">' +
         esc(who.name) +
         "</span></div>";
     } else if (line.speaker === "you") {
@@ -3337,7 +4207,11 @@
       })
       .join("");
     return (
-      '<div class="story-layer" role="dialog" aria-modal="true" aria-label="开场剧情" data-action="story-next">' +
+      '<div class="story-layer' +
+      (isEnding ? " is-ending" : "") +
+      '" role="dialog" aria-modal="true" aria-label="' +
+      ariaLabel +
+      '" data-action="story-next">' +
       '<div class="story-backdrop"><img src="' +
       esc(story.background || "assets/scenes/archive-office.svg") +
       '" alt=""></div>' +
@@ -3349,7 +4223,11 @@
       icon("pin") +
       " " +
       esc(story.location || "") +
-      '</span></div><button type="button" class="story-skip" data-action="story-skip" aria-label="跳过开场剧情">跳过剧情 ' +
+      '</span></div><button type="button" class="story-skip" data-action="story-skip" aria-label="' +
+      skipLabel +
+      '">' +
+      skipLabel +
+      " " +
       icon("arrow-right") +
       "</button></header>" +
       '<div class="story-stage">' +
@@ -3369,13 +4247,15 @@
       " / " +
       pad2(story.lines.length) +
       '</span><div class="story-controls"><span class="story-click-hint">点击任意处继续</span><button type="button" class="story-next" data-action="story-next" data-autofocus>' +
-      (isLast ? "翻开案卷" : "继续") +
+      finalLabel +
       " " +
       icon(isLast ? "arrow-right" : "chevron-right") +
       "</button></div></div></section></div>" +
       '<footer class="story-footer"><div class="story-dots" aria-hidden="true">' +
       dots +
-      '</div><span class="story-foot-note">雾灯档案 · 开场剧情</span></footer>' +
+      '</div><span class="story-foot-note">' +
+      esc(story.footerNote || "雾灯档案 · 开场剧情") +
+      "</span></footer>" +
       "</div>"
     );
   }
@@ -3409,9 +4289,9 @@
   }
 
   function advanceStory() {
-    if (!state.modal || state.modal.type !== "story") return;
+    if (!state.modal || (state.modal.type !== "story" && state.modal.type !== "ending")) return;
     var c = getCase(state.modal.caseId || state.caseId);
-    var story = c && c.story;
+    var story = getModalCutscene(c, state.modal);
     if (!story || !story.lines || story.lines.length === 0) return;
     /* 打字中：第一次点击先把当前句补完。 */
     if (storyTimer) {
@@ -3440,9 +4320,20 @@
   }
 
   function finishStory(skipped) {
-    if (!state.modal || state.modal.type !== "story") return;
+    if (!state.modal || (state.modal.type !== "story" && state.modal.type !== "ending")) return;
     clearStoryTimer();
     var modal = state.modal;
+    if (modal.type === "ending") {
+      if (modal.endingKind === "good") {
+        closeModal(true);
+        openModal({ type: "result" });
+      } else {
+        closeModal(false);
+        renderApp({ keepScroll: true });
+        playSound(skipped ? "click" : "refresh");
+      }
+      return;
+    }
     var firstTime = Boolean(modal.firstTime);
     var cs = getCaseSave(state.caseId, true);
     if (cs) {
@@ -3472,13 +4363,15 @@
     }
     var modal = state.modal;
     var html = "";
-    if (modal.type === "story") html = renderStoryModal(c, cs, modal);
+    if (modal.type === "story" || modal.type === "ending") html = renderStoryModal(c, cs, modal);
     else if (modal.type === "briefing") html = renderBriefingModal(c, cs, modal);
     else if (modal.type === "hotspot") html = renderHotspotModal(c, cs, modal);
     else if (modal.type === "evidenceDetail") html = renderEvidenceDetailModal(c, modal);
     else if (modal.type === "evidencePicker") html = renderEvidencePickerModal(c, cs, modal);
     else if (modal.type === "hint") html = renderHintModal(c, cs);
     else if (modal.type === "reset") html = renderResetModal();
+    else if (modal.type === "history") html = renderHistoryModal(c, cs, modal);
+    else if (modal.type === "challenge") html = renderChallengeModal(c, cs, modal);
     else if (modal.type === "result") html = renderResultModal(c, cs);
     modalRoot.innerHTML = html;
   }
@@ -3505,7 +4398,7 @@
     state.modal = modal;
     document.body.classList.add("modal-open");
     renderModal();
-    if (modal.type === "story") startStoryTyping();
+    if (modal.type === "story" || modal.type === "ending") startStoryTyping();
     window.requestAnimationFrame(focusModalFirst);
   }
 
@@ -3599,6 +4492,11 @@
         if (scene && hotspot) openHotspot(c, cs, scene, hotspot);
         break;
       }
+      case "search-scene": {
+        var searchScene = getScene(c, target.getAttribute("data-scene"));
+        if (searchScene) handleSceneSearch(c, cs, searchScene, event, target);
+        break;
+      }
       case "ask-topic": {
         var suspect = getSuspect(c, target.getAttribute("data-suspect"));
         var topic =
@@ -3625,6 +4523,28 @@
         }
         break;
       }
+      case "record-claim":
+        recordClaim(c, cs, target.getAttribute("data-claim"));
+        break;
+      case "open-history": {
+        var historySuspect = getSuspect(c, state.suspectId);
+        if (historySuspect) openModal({ type: "history", suspectId: historySuspect.id });
+        break;
+      }
+      case "open-challenge": {
+        var challengeClaimId = target.getAttribute("data-claim");
+        if (getClaimChallenge(c, challengeClaimId)) {
+          openModal({ type: "challenge", claimId: challengeClaimId, error: "" });
+          playSound("click");
+        }
+        break;
+      }
+      case "submit-challenge": {
+        if (state.modal && state.modal.type === "challenge") {
+          submitChallenge(c, cs, state.modal.claimId, target.getAttribute("data-id"));
+        }
+        break;
+      }
       case "open-evidence-detail": {
         var evidence = getEvidence(c, target.getAttribute("data-id"));
         if (evidence) {
@@ -3638,6 +4558,9 @@
         break;
       case "submit-verdict":
         submitVerdict();
+        break;
+      case "submit-accusation":
+        submitAccusation();
         break;
       case "open-hint":
         openHint();
@@ -3693,8 +4616,20 @@
   }
 
   function handleKeydown(event) {
-    if (!state.modal) return;
-    if (state.modal.type === "story") {
+    if (!state.modal) {
+      if (
+        state.view === "play" &&
+        (event.key === "Enter" || event.key === " ") &&
+        event.target &&
+        event.target.classList &&
+        event.target.classList.contains("scene-canvas")
+      ) {
+        event.preventDefault();
+        keyboardSceneSearch();
+      }
+      return;
+    }
+    if (state.modal.type === "story" || state.modal.type === "ending") {
       if (event.key === "Escape") {
         event.preventDefault();
         finishStory(true);
