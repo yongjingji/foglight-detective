@@ -1226,6 +1226,246 @@ def scene_archive_office() -> str:
 
 
 # ---------------------------------------------------------------------------
+# Scene 06: Dorm room 317 (the four wardrobes)
+# ---------------------------------------------------------------------------
+
+def scene_dorm317() -> str:
+    defs = "".join([
+        SOFT_DEFS,
+        linear("wall", (0, "#17211f"), (0.55, "#222d28"), (1, "#0f1513")),
+        linear("floor", (0, "#2e241b"), (1, "#0b0907")),
+        linear("wood", (0, "#6b4b2b"), (0.5, "#3e2a16"), (1, "#1b1109")),
+        linear("cab", (0, "#4e3822"), (0.55, "#332214"), (1, "#171009")),
+        linear("bed", (0, "#3a4d52"), (1, "#162327")),
+        linear("pillow", (0, "#c3bcaa"), (1, "#7c7768")),
+        radial("nightSky", (0, "#c7d4d0"), (0.55, "#7d9797"), (1, "#223738")),
+        linear("lampCone", (0, "#ffd592", 0.3), (1, "#ffd592", 0)),
+        linear("tape", (0, "#e0bd6a"), (1, "#a2782e")),
+    ])
+    b = ["<rect width='1600' height='900' fill='url(#wall)'/>"]
+    b.append('<rect x="0" y="0" width="1600" height="58" fill="#0d1412" opacity=".7"/>')
+    b.append('<line x1="0" y1="58" x2="1600" y2="58" stroke="#334741" stroke-width="2" opacity=".55"/>')
+    for x in range(0, 1600, 200):
+        b.append(f'<line x1="{x}" y1="60" x2="{x}" y2="700" stroke="#0a100e" stroke-width="2" opacity=".32"/>')
+    b.append('<path d="M0 700 L1600 700 L1600 900 L0 900 Z" fill="url(#floor)"/>')
+    for y in (740, 790, 850):
+        b.append(f'<line x1="0" y1="{y}" x2="1600" y2="{y}" stroke="#4a3a2a" stroke-width="2" opacity=".36"/>')
+    # window on the right
+    b.append('<rect x="1070" y="72" width="350" height="270" fill="#0a1010" stroke="#2f3c36" stroke-width="8"/>')
+    b.append('<rect x="1086" y="88" width="318" height="238" fill="url(#nightSky)"/>')
+    b.append('<circle cx="1348" cy="138" r="24" fill="#efe6c9" opacity=".88"/>')
+    b.append('<path d="M1086 326 L1086 262 L1140 262 L1140 228 L1198 228 L1198 286 L1250 286 L1250 246 L1310 246 L1310 300 L1360 300 L1360 260 L1404 260 L1404 326 Z" fill="#172827"/>')
+    for x in (1112, 1160, 1228, 1300, 1378):
+        b.append(f'<rect x="{x}" y="276" width="7" height="9" fill="#e2ad5e" opacity=".5"/>')
+    b.append('<rect x="1248" y="88" width="7" height="238" fill="#2d3a34"/>')
+    b.append('<rect x="1086" y="200" width="318" height="6" fill="#2d3a34"/>')
+    b.append('<path d="M1050 62 L1120 62 L1110 360 L1040 372 Z" fill="#28362f" opacity=".9"/>')
+    b.append('<path d="M1450 62 L1510 62 L1530 372 L1468 360 Z" fill="#28362f" opacity=".9"/>')
+    b.append('<rect x="1062" y="346" width="366" height="12" rx="3" fill="#3f4c45" stroke="#101513" stroke-width="2"/>')
+    # wall calendar
+    b.append('<g transform="rotate(-1 840 190)"><rect x="798" y="118" width="112" height="138" rx="4" fill="#d8cdb2" stroke="#3a2d1d" stroke-width="4"/><rect x="798" y="118" width="112" height="34" fill="#7b2f2c"/><text x="854" y="142" text-anchor="middle" font-family="Noto Serif SC, SimSun, serif" font-size="17" fill="#f3e7cf">2004. 2</text><text x="854" y="196" text-anchor="middle" font-family="Consolas, monospace" font-size="34" fill="#3a2c1b">23</text><line x1="812" y1="216" x2="896" y2="216" stroke="#9d8b6d" stroke-width="2"/></g>')
+    # room number
+    b.append('<rect x="300" y="86" width="110" height="46" rx="4" fill="#15201d" stroke="#7a6847" stroke-width="3"/>')
+    b.append('<text x="355" y="118" text-anchor="middle" font-family="Consolas, monospace" font-size="28" fill="#d8b877" letter-spacing="3">317</text>')
+    # four wardrobes
+    for i, x in enumerate((60, 235, 410, 585)):
+        b.append(f'<rect x="{x}" y="140" width="160" height="560" rx="3" fill="url(#cab)" stroke="#0e0906" stroke-width="6"/>')
+        b.append(f'<rect x="{x + 6}" y="146" width="148" height="548" fill="none" stroke="#704f2b" stroke-width="2" opacity=".55"/>')
+        for dx in (12, 84):
+            b.append(f'<rect x="{x + dx}" y="158" width="64" height="470" rx="2" fill="#3f2c1a" stroke="#160e08" stroke-width="4"/>')
+            b.append(f'<rect x="{x + dx + 8}" y="170" width="48" height="446" fill="none" stroke="#5e4428" stroke-width="2" opacity=".5"/>')
+            b.append(f'<rect x="{x + dx + 12}" y="188" width="40" height="8" rx="3" fill="#2b1c10" opacity=".6"/>')
+        b.append(f'<circle cx="{x + 74}" cy="330" r="6" fill="#c49b5c"/><circle cx="{x + 86}" cy="330" r="6" fill="#c49b5c"/>')
+        b.append(f'<rect x="{x + 66}" y="470" width="28" height="34" rx="4" fill="#a98a58" stroke="#2a1c0e" stroke-width="3"/>')
+        b.append(f'<path d="M{x + 72} 470 v-12 a8 8 0 0 1 16 0 v12" fill="none" stroke="#c8b48d" stroke-width="3"/>')
+        b.append(f'<circle cx="{x + 80}" cy="486" r="3" fill="#2a1c0e"/>')
+        b.append(f'<g transform="rotate(-2 {x + 80} 400)"><rect x="{x - 4}" y="392" width="168" height="16" rx="2" fill="url(#tape)" opacity=".9"/><text x="{x + 80}" y="404" text-anchor="middle" font-family="Noto Serif SC, SimSun, serif" font-size="10" fill="#3a2a12" letter-spacing="4">现场勘查</text></g>')
+        b.append(f'<path d="M{x + 80} 690 l10 18 h-20 z" fill="#e2c15f" stroke="#2a2110" stroke-width="2"/><text x="{x + 80}" y="704" text-anchor="middle" font-family="Consolas, monospace" font-size="11" fill="#2a2110">{i + 1}</text>')
+    b.append('<rect x="70" y="112" width="84" height="22" rx="3" fill="#3e2d1b" stroke="#120c07" stroke-width="3"/>')
+    b.append('<rect x="180" y="122" width="54" height="14" rx="3" fill="#594424" stroke="#120c07" stroke-width="2"/>')
+    b.append('<rect x="470" y="112" width="66" height="22" rx="3" fill="#3d2c1a" stroke="#120c07" stroke-width="3"/>')
+    # desk and computer
+    b.append(glow(820, 510, 150, "#ffcf85", .22))
+    b.append('<path d="M792 560 L1118 560 L1136 600 L776 600 Z" fill="url(#wood)" stroke="#1b1109" stroke-width="5"/>')
+    b.append('<path d="M776 600 L1136 600 L1128 706 L784 706 Z" fill="#2e1e11" stroke="#100b07" stroke-width="4"/>')
+    b.append('<rect x="818" y="618" width="120" height="72" rx="4" fill="#3a2716" stroke="#150d07" stroke-width="4"/>')
+    b.append('<rect x="854" y="618" width="46" height="34" rx="3" fill="#c49b5c" opacity=".7"/>')
+    # desk lamp
+    b.append('<ellipse cx="820" cy="556" rx="26" ry="6" fill="#b08a55"/>')
+    b.append('<line x1="820" y1="550" x2="820" y2="486" stroke="#d5b374" stroke-width="5"/>')
+    b.append('<path d="M786 486 Q820 448 854 486 Z" fill="#d8b16b" stroke="#3a2a16" stroke-width="4"/>')
+    b.append('<path d="M790 488 L850 488 L960 650 L690 650 Z" fill="url(#lampCone)" opacity=".4"/>')
+    # CRT computer
+    b.append('<rect x="902" y="386" width="170" height="148" rx="10" fill="#2e3532" stroke="#0a0d0c" stroke-width="6"/>')
+    b.append('<rect x="920" y="404" width="134" height="96" rx="6" fill="#0d1b1a" stroke="#4d5c56" stroke-width="3"/>')
+    b.append('<rect x="932" y="452" width="92" height="8" rx="4" fill="#8ab8a7" opacity=".75"/>')
+    b.append('<rect x="932" y="468" width="62" height="6" rx="3" fill="#6f9689" opacity=".55"/>')
+    b.append('<rect x="944" y="534" width="88" height="26" fill="#232a27" stroke="#0b0e0d" stroke-width="4"/>')
+    b.append('<rect x="900" y="560" width="178" height="20" rx="6" fill="#1e2623" stroke="#0b0e0d" stroke-width="3"/>')
+    b.append('<rect x="884" y="566" width="160" height="18" rx="4" fill="#1c2421" stroke="#070a09" stroke-width="3"/>')
+    # playing cards on the desk
+    b.append('<rect x="804" y="566" width="86" height="58" rx="3" fill="#d9cfb8" stroke="#4b3d2a" stroke-width="3" transform="rotate(-5 804 566)"/>')
+    for dx, dy, suit in [(0, 0, "♠"), (18, 4, "♥"), (36, 8, "♣"), (10, 20, "♦"), (28, 24, "♠"), (46, 28, "♥"), (0, 40, "♦"), (18, 44, "♣"), (36, 48, "♠")]:
+        b.append(f'<rect x="{812 + dx}" y="{574 + dy}" width="22" height="16" rx="2" fill="#f1e9d6" stroke="#7a6a52" stroke-width="1.5" transform="rotate(-5 804 566)"/>')
+        b.append(f'<text x="{823 + dx}" y="{582 + dy}" text-anchor="middle" font-family="serif" font-size="9" fill="#a43a33" transform="rotate(-5 804 566)">{suit}</text>')
+    # instant noodle bowl
+    b.append('<ellipse cx="1070" cy="580" rx="38" ry="8" fill="#0c0a07" opacity=".4"/>')
+    b.append('<path d="M1042 548 L1098 548 L1090 580 Q1070 588 1050 580 Z" fill="#d9cfb9" stroke="#2d261c" stroke-width="3"/>')
+    b.append('<ellipse cx="1070" cy="548" rx="28" ry="7" fill="#a8894f"/>')
+    b.append('<path d="M1056 528 q-8 12 0 20 M1072 526 q-8 12 0 20" fill="none" stroke="#e3d4bb" stroke-width="3" opacity=".45" stroke-linecap="round"/>')
+    # open drawer with wallet and coins
+    b.append('<rect x="962" y="646" width="128" height="58" rx="4" fill="#1d130b" stroke="#0c0805" stroke-width="4"/>')
+    b.append('<path d="M962 654 L1080 650 L1104 706 L984 712 Z" fill="#4a321d" stroke="#120b06" stroke-width="4"/>')
+    b.append('<rect x="1002" y="660" width="58" height="34" rx="5" fill="#6b4e33" stroke="#1c1108" stroke-width="3" transform="rotate(-6 1002 660)"/>')
+    b.append('<circle cx="1018" cy="675" r="4" fill="#c9a35e"/>')
+    b.append('<circle cx="1068" cy="690" r="5" fill="#d2b36c"/><circle cx="1082" cy="694" r="4" fill="#c6a35d"/><circle cx="1054" cy="696" r="4" fill="#d8bc7a"/>')
+    # bed
+    b.append('<rect x="1176" y="498" width="38" height="272" rx="3" fill="#3b2a19" stroke="#0f0a06" stroke-width="4"/>')
+    b.append('<path d="M1204 552 L1588 552 L1588 742 L1204 742 Z" fill="url(#bed)" stroke="#0b1011" stroke-width="6"/>')
+    b.append('<path d="M1210 588 Q1380 566 1588 596 L1588 668 Q1380 650 1210 672 Z" fill="#4d6365" opacity=".8"/>')
+    b.append('<path d="M1210 664 Q1380 648 1588 676 L1588 734 Q1380 720 1210 732 Z" fill="#2b3f44" opacity=".9"/>')
+    b.append('<rect x="1178" y="530" width="96" height="82" rx="18" fill="url(#pillow)" stroke="#463f31" stroke-width="4" transform="rotate(-4 1178 530)"/>')
+    b.append('<path d="M1198 566 Q1222 556 1248 564" fill="none" stroke="#9a907a" stroke-width="3" opacity=".6"/>')
+    b.append('<path d="M1220 740 L1220 780 M1558 740 L1558 780" stroke="#0b0b08" stroke-width="8"/>')
+    # washbasin on a stool near the bed
+    b.append('<rect x="1088" y="642" width="104" height="10" rx="4" fill="#4c3a24" stroke="#17100a" stroke-width="3"/>')
+    b.append('<path d="M1106 652 L1078 724 M1162 652 L1190 724" stroke="#3a2a18" stroke-width="7"/>')
+    b.append('<ellipse cx="1132" cy="636" rx="54" ry="14" fill="#c9c2ae" stroke="#4a4335" stroke-width="4"/>')
+    b.append('<ellipse cx="1132" cy="632" rx="42" ry="9" fill="#6f8a86" opacity=".65"/>')
+    b.append('<path d="M1132 622 q-6 -22 12 -28" fill="none" stroke="#8d9a91" stroke-width="4" stroke-linecap="round"/>')
+    # cleaning traces and mop on the floor
+    b.append('<ellipse cx="760" cy="806" rx="150" ry="28" fill="#1a110b" opacity=".55"/>')
+    b.append('<ellipse cx="620" cy="800" rx="54" ry="14" fill="#2c1c13" opacity=".6"/>')
+    b.append('<ellipse cx="820" cy="838" rx="70" ry="18" fill="#2b1a12" opacity=".55"/>')
+    b.append('<path d="M604 700 L624 696 L645 790 L620 794 Z" fill="#4f3b25" stroke="#150e08" stroke-width="3"/>')
+    b.append('<path d="M622 789 L676 832 L662 846 L608 802 Z" fill="#b8ae95" stroke="#4a4132" stroke-width="3"/>')
+    b.append('<path d="M648 806 L690 842" stroke="#8b5c45" stroke-width="5" opacity=".6"/>')
+    # wrapping paper and tape roll, left foreground
+    b.append('<rect x="84" y="772" width="160" height="16" rx="3" fill="#4a3620" stroke="#130d08" stroke-width="3"/>')
+    b.append('<path d="M96 788 L230 788 L246 852 L84 858 Z" fill="#d2c6ae" stroke="#4a3d2b" stroke-width="3" opacity=".92"/>')
+    b.append('<path d="M106 800 L218 800 M98 818 L236 816 M108 838 L224 836" stroke="#6e5e47" stroke-width="2" opacity=".55"/>')
+    b.append('<circle cx="150" cy="784" r="26" fill="#bda77e" stroke="#4c3e2a" stroke-width="4"/>')
+    b.append('<circle cx="150" cy="784" r="12" fill="#8a6b35" stroke="#3b2c16" stroke-width="3"/>')
+    b.append('<path d="M198 770 L228 762 L240 786 L210 794 Z" fill="#ccc9c3" stroke="#3d3c39" stroke-width="3"/>')
+    b.append('<path d="M272 776 q26 -20 48 2 l-8 54 q-20 12 -38 -4 z" fill="#bbb7ad" stroke="#3b3833" stroke-width="3" opacity=".85"/>')
+    # stone hammer under the bed
+    b.append('<rect x="1400" y="770" width="92" height="50" rx="4" fill="#3c2e1e" stroke="#120c07" stroke-width="3"/>')
+    b.append('<line x1="1412" y1="804" x2="1478" y2="780" stroke="#d0b57e" stroke-width="9" stroke-linecap="round"/>')
+    b.append('<rect x="1458" y="764" width="42" height="22" rx="4" fill="#6f716e" stroke="#1b1e1d" stroke-width="3" transform="rotate(-24 1458 764)"/>')
+    # evidence markers
+    for x, y, n in [(300, 760, "5"), (680, 840, "6"), (1180, 790, "7")]:
+        b.append(f'<path d="M{x} {y} l9 16 h-18 z" fill="#e2c15f" stroke="#2a2110" stroke-width="2"/><text x="{x}" y="{y + 13}" text-anchor="middle" font-family="Consolas, monospace" font-size="10" fill="#2a2110">{n}</text>')
+    # cool window light and dust
+    b.append('<path d="M1060 360 L1400 360 L1320 760 L820 760 Z" fill="#b7cbc5" opacity=".04"/>')
+    rng2 = random.Random(317)
+    for _ in range(26):
+        x = rng2.uniform(300, 1100)
+        y = rng2.uniform(380, 720)
+        b.append(f'<circle cx="{x:.0f}" cy="{y:.0f}" r="{rng2.uniform(1, 2.2):.1f}" fill="#ffe4b2" opacity="{rng2.uniform(.06, .22):.2f}"/>')
+    return scene_open(
+        "云南大学 6 幢 317 室",
+        "夜晚的 317 宿舍现场：墙边并排四只上锁的衣柜，柜门贴着封条；右侧是窗、床铺和书桌，桌上有老式电脑、扑克牌和抽屉，左下方有胶带与报纸，床下杂物中露出锤柄，地面有清洗过的痕迹。",
+        defs, "".join(b),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Scene 07: Dorm 6 duty room
+# ---------------------------------------------------------------------------
+
+def scene_dorm_duty() -> str:
+    defs = "".join([
+        SOFT_DEFS,
+        linear("wall", (0, "#16211f"), (0.55, "#212c28"), (1, "#0f1513")),
+        linear("floor", (0, "#2c2118"), (1, "#0b0907")),
+        linear("deskTop", (0, "#76562f"), (0.5, "#4a331c"), (1, "#24170c")),
+        linear("deskFront", (0, "#382616"), (1, "#150d07")),
+        radial("nightSky", (0, "#b7c7c3"), (0.55, "#6d8587"), (1, "#1d2c2e")),
+        linear("lampCone", (0, "#ffd592", 0.3), (1, "#ffd592", 0)),
+    ])
+    b = ["<rect width='1600' height='900' fill='url(#wall)'/>"]
+    b.append('<rect x="0" y="0" width="1600" height="60" fill="#0d1412" opacity=".7"/>')
+    b.append('<line x1="0" y1="60" x2="1600" y2="60" stroke="#334741" stroke-width="2" opacity=".55"/>')
+    for x in range(0, 1600, 200):
+        b.append(f'<line x1="{x}" y1="62" x2="{x}" y2="700" stroke="#0a100e" stroke-width="2" opacity=".3"/>')
+    b.append('<path d="M0 700 L1600 700 L1600 900 L0 900 Z" fill="url(#floor)"/>')
+    for y in (740, 790, 850):
+        b.append(f'<line x1="0" y1="{y}" x2="1600" y2="{y}" stroke="#4a3a2a" stroke-width="2" opacity=".36"/>')
+    # building door with 6 plaque on the left
+    b.append('<rect x="70" y="120" width="290" height="590" fill="#0c1210" stroke="#2d3d36" stroke-width="8"/>')
+    b.append('<rect x="92" y="142" width="246" height="546" fill="#131a17" stroke="#3d4a43" stroke-width="4"/>')
+    b.append('<rect x="112" y="176" width="206" height="260" fill="url(#nightSky)" opacity=".75"/>')
+    b.append('<path d="M112 436 L112 360 L154 360 L154 320 L206 320 L206 390 L252 390 L252 348 L300 348 L300 436 Z" fill="#172827"/>')
+    b.append('<rect x="180" y="90" width="84" height="44" rx="4" fill="#15201d" stroke="#8a7750" stroke-width="3"/>')
+    b.append('<text x="222" y="121" text-anchor="middle" font-family="Consolas, monospace" font-size="27" fill="#d8b877">6</text>')
+    b.append('<circle cx="314" cy="440" r="7" fill="#c59b5c"/>')
+    # desk
+    b.append(glow(720, 470, 190, "#ffcf85", .22))
+    b.append('<path d="M390 540 L1150 540 L1180 592 L360 592 Z" fill="url(#deskTop)" stroke="#180f08" stroke-width="6"/>')
+    b.append('<path d="M360 592 L1180 592 L1168 726 L372 726 Z" fill="url(#deskFront)" stroke="#100b07" stroke-width="5"/>')
+    for x, w in [(414, 190), (628, 190), (842, 190), (1056, 96)]:
+        b.append(f'<rect x="{x}" y="628" width="{w}" height="74" rx="4" fill="#322214" stroke="#140d07" stroke-width="4"/>')
+        b.append(f'<rect x="{x + w / 2 - 24}" y="658" width="48" height="8" rx="4" fill="#b68b4f"/>')
+    # desk lamp
+    b.append('<ellipse cx="640" cy="538" rx="26" ry="6" fill="#b08a55"/>')
+    b.append('<line x1="640" y1="532" x2="640" y2="452" stroke="#d5b374" stroke-width="5"/>')
+    b.append('<path d="M602 452 Q640 410 678 452 Z" fill="#d8b16b" stroke="#3a2a16" stroke-width="4"/>')
+    b.append('<path d="M606 454 L674 454 L820 610 L520 610 Z" fill="url(#lampCone)" opacity=".38"/>')
+    # open register book
+    b.append('<path d="M470 566 L620 552 L640 622 L486 638 Z" fill="#d8ccb2" stroke="#4a3b27" stroke-width="4"/>')
+    b.append('<path d="M620 552 L770 566 L756 638 L640 622 Z" fill="#e3d8bf" stroke="#4a3b27" stroke-width="4"/>')
+    b.append('<path d="M620 552 L640 622" stroke="#7a6547" stroke-width="3"/>')
+    for k in range(4):
+        b.append(f'<line x1="494" y1="{572 + k * 14}" x2="604" y2="{562 + k * 14}" stroke="#7b6a52" stroke-width="2" opacity=".55"/>')
+        b.append(f'<line x1="654" y1="{564 + k * 14}" x2="746" y2="{574 + k * 14}" stroke="#7b6a52" stroke-width="2" opacity=".55"/>')
+    b.append('<line x1="548" y1="636" x2="560" y2="592" stroke="#c6a35d" stroke-width="4" stroke-linecap="round"/>')
+    # telephone and alarm log
+    b.append('<rect x="806" y="552" width="150" height="34" rx="4" fill="#c8bda6" stroke="#3d3325" stroke-width="3" transform="rotate(2 806 552)"/>')
+    b.append('<rect x="826" y="520" width="168" height="46" rx="8" fill="#2c3431" stroke="#0a0d0c" stroke-width="4"/>')
+    b.append('<rect x="844" y="502" width="130" height="24" rx="9" fill="#1d2422" stroke="#0a0d0c" stroke-width="3"/>')
+    b.append('<circle cx="858" cy="514" r="5" fill="#a68b55"/><circle cx="880" cy="514" r="5" fill="#a68b55"/><circle cx="902" cy="514" r="5" fill="#a68b55"/>')
+    b.append('<path d="M1002 546 q30 30 0 58" fill="none" stroke="#1a1e1d" stroke-width="4" stroke-dasharray="4 5" opacity=".7"/>')
+    # thermos and mug
+    b.append('<rect x="1084" y="486" width="34" height="70" rx="8" fill="#7a4d3d" stroke="#1a0f0b" stroke-width="3"/>')
+    b.append('<rect x="1092" y="474" width="18" height="14" rx="3" fill="#c9b389"/>')
+    b.append('<path d="M1116 504 q22 16 2 34" fill="none" stroke="#8e5e4c" stroke-width="5"/>')
+    b.append('<ellipse cx="760" cy="566" rx="28" ry="7" fill="#0b0806" opacity=".35"/>')
+    b.append('<path d="M738 536 L782 534 L776 564 Q760 572 744 564 Z" fill="#d7cdb8" stroke="#2d261e" stroke-width="3"/>')
+    # key board on the right wall
+    b.append('<rect x="1210" y="150" width="300" height="260" rx="6" fill="#2d2115" stroke="#100b07" stroke-width="5"/>')
+    b.append('<rect x="1226" y="166" width="268" height="228" rx="3" fill="#3d2d1b" stroke="#5e4428" stroke-width="2"/>')
+    b.append('<text x="1360" y="196" text-anchor="middle" font-family="Noto Serif SC, SimSun, serif" font-size="16" fill="#d2b783" letter-spacing="4">317 室备用钥匙</text>')
+    for x in (1260, 1360, 1460):
+        b.append(f'<circle cx="{x}" cy="232" r="7" fill="#b49a6a"/>')
+        b.append(f'<line x1="{x}" y1="236" x2="{x}" y2="268" stroke="#d2c29d" stroke-width="3"/>')
+        b.append(f'<rect x="{x - 10}" y="266" width="20" height="30" rx="4" fill="#c8b48d" stroke="#3a2d1a" stroke-width="2"/>')
+        b.append(f'<circle cx="{x}" cy="290" r="3" fill="#3a2d1a"/>')
+    b.append('<rect x="1248" y="308" width="82" height="44" rx="3" fill="#d8c9a8" stroke="#5a4a33" stroke-width="3"/>')
+    b.append('<text x="1289" y="326" text-anchor="middle" font-family="Noto Serif SC, SimSun, serif" font-size="12" fill="#4a3a24">317</text>')
+    b.append('<text x="1289" y="342" text-anchor="middle" font-family="Noto Serif SC, SimSun, serif" font-size="10" fill="#4a3a24">备用</text>')
+    # wall notice / fire safety poster
+    b.append('<g transform="rotate(-1 1230 536)"><rect x="1180" y="470" width="142" height="150" rx="4" fill="#d8cdb2" stroke="#3a2d1d" stroke-width="4"/><rect x="1180" y="470" width="142" height="30" fill="#7b2f2c"/><text x="1251" y="491" text-anchor="middle" font-family="Noto Serif SC, SimSun, serif" font-size="13" fill="#f3e7cf">值班须知</text><line x1="1196" y1="522" x2="1306" y2="522" stroke="#9d8b6d" stroke-width="2"/><line x1="1196" y1="544" x2="1306" y2="544" stroke="#9d8b6d" stroke-width="2"/><line x1="1196" y1="566" x2="1306" y2="566" stroke="#9d8b6d" stroke-width="2"/><line x1="1196" y1="588" x2="1294" y2="588" stroke="#9d8b6d" stroke-width="2"/></g>')
+    # chair
+    b.append('<path d="M474 700 L494 700 L520 884 L500 884 Z" fill="#1b1410"/>')
+    b.append('<path d="M548 700 L568 700 L542 884 L522 884 Z" fill="#1b1410"/>')
+    b.append('<rect x="458" y="676" width="128" height="30" rx="8" fill="#3b2c1d" stroke="#0e0906" stroke-width="4"/>')
+    b.append('<path d="M470 676 Q506 588 564 676" fill="none" stroke="#33251a" stroke-width="12"/>')
+    # chair back / foreground silhouette
+    b.append('<path d="M0 900 L0 820 Q60 806 106 900 Z" fill="#080d0c"/>')
+    # dust
+    rng2 = random.Random(606)
+    for _ in range(24):
+        x = rng2.uniform(420, 1220)
+        y = rng2.uniform(360, 720)
+        b.append(f'<circle cx="{x:.0f}" cy="{y:.0f}" r="{rng2.uniform(1, 2.2):.1f}" fill="#ffe4b2" opacity="{rng2.uniform(.06, .22):.2f}"/>')
+    return scene_open(
+        "6 幢宿舍楼值班室",
+        "宿舍楼一楼的值班室：左边是通往楼外的门，门上挂着 6 幢的门牌；中间的长桌上摊着值班登记本、老式电话和报警记录，台灯亮着暖光；右侧墙上挂着 317 室的备用钥匙和值班须知。",
+        defs, "".join(b),
+    )
+
+
+# ---------------------------------------------------------------------------
 # Portraits
 # ---------------------------------------------------------------------------
 
@@ -1545,6 +1785,29 @@ def build_portraits() -> None:
             neckwear="tie", neckwear_color="#566e6d", badge=True, earpiece=True,
             expression="calm", lip_color="#83564a", mustache=True, glasses=None,
         ),
+        make_portrait(
+            "qin-xiao", "覃骁", "317 室住宿生覃骁的半身插画：短黑发，清瘦的脸，深色夹克，神情沉默，眼神避开镜头。",
+            bg_top="#253235", bg_bottom="#10181a", accent="#b59b6a",
+            skin="#d2a37c", skin_shadow="#ab7c59", hair="#1e1a18", hair_light="#5a5047",
+            hair_style="short", outfit="#3a474c", outfit_dark="#1b2529", shirt="#d6d0c0",
+            neckwear="highneck", expression="stern", lip_color="#7a4e43", glasses=None,
+        ),
+        make_portrait(
+            "tongxue-a", "同学A", "316 室学生同学A的半身插画：圆框眼镜，浅色连帽衫，神情紧张，像是刚发现什么。",
+            bg_top="#2c3a36", bg_bottom="#121d1a", accent="#c3a469",
+            skin="#e2b992", skin_shadow="#bd8f6b", hair="#2b211b", hair_light="#6a5242",
+            hair_style="swept", outfit="#4a4a3a", outfit_dark="#2a2a21", shirt="#d7d0bc",
+            neckwear="highneck", glasses="round", glasses_color="#cdb27a",
+            expression="worried", lip_color="#96584f",
+        ),
+        make_portrait(
+            "tongxue-b", "同学B", "覃骁同班同学同学B的半身插画：短发，深色卫衣，低着头，神情紧张。",
+            bg_top="#2a3236", bg_bottom="#11181b", accent="#b89762",
+            skin="#d3a87f", skin_shadow="#ae8160", hair="#241f1c", hair_light="#615349",
+            hair_style="short", outfit="#3d3a35", outfit_dark="#22201d", shirt="#bcb5a6",
+            neckwear="highneck", expression="worried", lip_color="#855347",
+            glasses=None,
+        ),
     ]
     for slug, svg in portraits:
         (PORTRAITS / f"{slug}.svg").write_text(svg, encoding="utf-8")
@@ -1557,6 +1820,8 @@ def main() -> None:
         "gallery-night.svg": scene_gallery_night(),
         "restoration-lab.svg": scene_restoration_lab(),
         "archive-office.svg": scene_archive_office(),
+        "dorm317.svg": scene_dorm317(),
+        "dorm-duty.svg": scene_dorm_duty(),
     }
     for name, svg in scenes.items():
         (SCENES / name).write_text(svg, encoding="utf-8")

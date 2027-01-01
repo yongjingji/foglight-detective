@@ -752,7 +752,7 @@
     state.modal = null;
     state.notebookOpen = false;
     state.verdictErrors = {};
-    document.title = "雾灯档案 · 原创互动探案";
+    document.title = "雾灯档案 · 互动探案";
     document.body.classList.remove("is-playing");
     renderApp();
     window.scrollTo(0, 0);
@@ -1100,10 +1100,10 @@
     var heroCase = CASES[0];
     var marqueeItems = [
       "雾港档案",
-      "原创互动探案",
+      "互动探案",
       "没有超自然",
       "只有还没被看见的人心",
-      "无血腥",
+      "无血腥画面",
       "无跳吓",
       "只考验观察与逻辑"
     ];
@@ -1222,9 +1222,9 @@
       '<div class="about-left"><span class="about-mark">' +
       icon("book") +
       '</span><div><div class="eyebrow"><i class="eyebrow-dot"></i>ABOUT THE ARCHIVE</div><h2 id="about-title">关于这份档案</h2></div></div>' +
-      '<div class="about-copy"><p>《雾灯档案》里的案件、人物与地点均为原创虚构，灵感来自黄金时代推理与密室谜题，但故事不依附于任何已有作品。如与现实人物、机构或事件雷同，纯属巧合。</p>' +
-      '<p>这里没有血腥画面、突然惊吓或恐怖音效。你面对的只是几间安静的屋子、几个体面的人，以及他们各自不肯说出口的那半句话。</p></div>' +
-      '<div class="about-stamp" aria-hidden="true"><span>原创</span><small>ORIGINAL CASES</small></div>' +
+      '<div class="about-copy"><p>《雾灯档案》的案件以原创为主；第三案《四只衣柜》根据公开报道改编，人物均为化名。所有故事都围绕现场、证物与证词展开。</p>' +
+      '<p>这里没有血腥画面、突然惊吓或恐怖音效。第三案涉及连续凶杀与暴力情节，请读者留意；你面对的始终是几间安静的屋子、几个体面的人，以及他们各自不肯说出口的那半句话。</p></div>' +
+      '<div class="about-stamp" aria-hidden="true"><span>案卷</span><small>FOGLIGHT ARCHIVE</small></div>' +
       "</div>" +
       "</section>" +
       "</main>" +
@@ -1340,11 +1340,11 @@
       '</span><span class="brand-text"><strong>雾灯档案</strong><small>FOGLIGHT FILES</small></span></a>' +
       '<p>把案卷翻到最后一页，<br>再把灯留给下一位调查员。</p></div>' +
       '<div class="footer-col"><span class="footer-title">档案室</span><button type="button" data-action="scroll-to" data-target="profile">侦探档案</button><button type="button" data-action="scroll-to" data-target="cases">案卷大厅</button><button type="button" data-action="scroll-to" data-target="how-to">玩法说明</button><button type="button" data-action="scroll-to" data-target="about">关于档案</button></div>' +
-      '<div class="footer-col"><span class="footer-title">调查须知</span><span>进度保存在本机浏览器</span><span>无需登录 · 无需联网</span><span>原创虚构 · 无血腥跳吓</span></div>' +
+      '<div class="footer-col"><span class="footer-title">调查须知</span><span>进度保存在本机浏览器</span><span>无需登录 · 无需联网</span><span>原创与改编 · 无血腥画面</span></div>' +
       "</div>" +
       '<div class="footer-bottom"><span>© ' +
       new Date().getFullYear() +
-      " 雾灯档案 · 原创互动探案</span><span>FOGLIGHT FILES / 雾港市 · 虚构档案</span></div>" +
+      " 雾灯档案 · 互动探案</span><span>FOGLIGHT FILES / 雾港市 · 虚构档案</span></div>" +
       "</footer>"
     );
   }
