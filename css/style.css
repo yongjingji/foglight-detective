@@ -9463,9 +9463,10 @@ button.truth-chip {
 }
 
 .time-link.is-recorded {
-  background: rgba(111, 171, 122, 0.08);
-  color: #9bcfaa;
+  background: rgba(94, 186, 116, 0.06);
+  color: #6f8f7c;
   text-decoration: none;
+  opacity: 0.86;
 }
 
 .challenge-link,

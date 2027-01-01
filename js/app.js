@@ -982,7 +982,6 @@
       '<section class="section profile-section" id="profile" aria-labelledby="profile-title">' +
       '<div class="section-head">' +
       '<div><div class="eyebrow reveal"><i class="eyebrow-dot"></i>DETECTIVE PROFILE</div><h2 class="reveal" id="profile-title" style="--delay:60ms">侦探档案</h2></div>' +
-      '<p class="section-note reveal" style="--delay:110ms">每结一案，雾港就多记住你一分。名望会换来称号、案卷印章，以及提前阅览未来案卷的资格。</p>' +
       "</div>" +
       '<div class="profile-card reveal">' +
       '<div class="profile-main">' +
@@ -1080,7 +1079,7 @@
       );
     }).join("");
     return (
-      '<div class="incoming-block"><div class="incoming-head"><div><span class="mini-label">未来案卷 · 先行预告</span><p>案子还在整理，但名望够高的人可以先看到下一卷的目录。每解锁一档名望，书架就会多亮一盏灯。</p></div><span class="incoming-count">' +
+      '<div class="incoming-block"><div class="incoming-head"><div><span class="mini-label">未来案卷 · 先行预告</span></div><span class="incoming-count">' +
       icon("lock") +
       " 已解锁 " +
       profile.unlockedIncoming.length +
@@ -1117,23 +1116,19 @@
     var steps = [
       {
         icon: "search",
-        title: "勘察现场",
-        text: "点击画面里的琥珀色光点，把看见的一切收进证物夹。有些位置，要找到前置线索才会出现。"
+        title: "勘察现场"
       },
       {
         icon: "user",
-        title: "询问嫌疑人",
-        text: "同一件事，不同的人有不同的说法。试着把证物摆到桌上——真正让谎言松动的，往往不是追问。"
+        title: "询问嫌疑人"
       },
       {
         icon: "fingerprint",
-        title: "比对证物",
-        text: "关键证物带金色标记。翻开卡片看看「推论」：它证明了什么，又还不能证明什么。"
+        title: "比对证物"
       },
       {
         icon: "scales",
-        title: "提交结案",
-        text: "选清责任人、手法与动机。证据链不完整，报告不会被受理；推理对不上，报告会被退回。"
+        title: "提交结案"
       }
     ];
     var casesHtml = CASES.map(renderCaseCard).join("");
@@ -1185,7 +1180,6 @@
       '<section class="section cases" id="cases" aria-labelledby="cases-title">' +
       '<div class="section-head">' +
       '<div><div class="eyebrow reveal"><i class="eyebrow-dot"></i>THE CASE FILES</div><h2 class="reveal" id="cases-title" style="--delay:60ms">待翻开的案卷</h2></div>' +
-      '<p class="section-note reveal" style="--delay:110ms">每一桩案子都可以独立游玩。进度只保存在这台设备的浏览器里，关掉页面也不会丢。</p>' +
       "</div>" +
       '<div class="case-grid">' +
       casesHtml +
@@ -1202,7 +1196,6 @@
       '<section class="section howto" id="how-to" aria-labelledby="howto-title">' +
       '<div class="section-head">' +
       '<div><div class="eyebrow reveal"><i class="eyebrow-dot"></i>HOW TO PLAY</div><h2 class="reveal" id="howto-title" style="--delay:60ms">一场调查，四步结案</h2></div>' +
-      '<p class="section-note reveal" style="--delay:110ms">不需要记笔记，也不用背设定。你只需要看懂每个人在隐藏什么。</p>' +
       "</div>" +
       '<div class="steps-grid">' +
       steps
@@ -1218,9 +1211,7 @@
             "</span></div>" +
             "<h3>" +
             step.title +
-            "</h3><p>" +
-            step.text +
-            "</p></article>"
+            "</h3></article>"
           );
         })
         .join("") +
@@ -1448,11 +1439,7 @@
       circumference.toFixed(1) +
       '" transform="rotate(-90 46 46)"/></svg><div class="ring-label"><strong>' +
       progress +
-      '<small>%</small></strong><span>调查进度</span></div></div><div class="side-progress-copy"><span class="mini-label">自动存档</span><p>' +
-      (storageOK
-        ? "证物与证言都记在这台设备的浏览器里。"
-        : "当前浏览器不允许本地存档，关闭页面后进度不会保留。") +
-      "</p></div></div>" +
+      '<small>%</small></strong><span>调查进度</span></div></div></div>' +
       '<nav class="side-nav" aria-label="调查环节">' +
       navItems
         .map(function (item) {
@@ -1485,13 +1472,6 @@
         })
         .join("") +
       "</nav>" +
-      '<div class="side-tip"><span class="side-tip-icon">' +
-      icon("bulb") +
-      '</span><div><strong>调查手记</strong><p>' +
-      (cs.solved
-        ? "案子已经合上。你可以回读任何一个现场，或者再翻一次结案报告。"
-        : "绿色时间句点一下就能记进小本本；每一句证言都可以质疑，但质疑要拿证据。") +
-      "</p></div></div>" +
       '<div class="side-actions">' +
       (c.story
         ? '<button type="button" class="side-link" data-action="open-story">' +
@@ -1607,9 +1587,7 @@
       eyebrow +
       "</div><h1>" +
       title +
-      "</h1><p>" +
-      desc +
-      "</p></div>" +
+      "</h1></div>" +
       '<div class="tab-emblem" aria-hidden="true">' +
       icon(iconName) +
       "</div>" +
@@ -1637,16 +1615,14 @@
     var found = scene.hotspots.filter(function (hotspot) {
       return cs.hotspots.indexOf(hotspot.id) !== -1;
     }).length;
-    if (found >= scene.hotspots.length) return "这一处现场已经看完了。";
+    if (found >= scene.hotspots.length) return "现场已看完。";
     var available = scene.hotspots.filter(function (hotspot) {
       return cs.hotspots.indexOf(hotspot.id) === -1 && isHotspotAvailable(hotspot, cs);
     }).length;
     if (!available) {
       return "能看的地方都看过了，应该还有些我们没注意到的线索——也许得先弄明白别的事。";
     }
-    return missed
-      ? "这里没有发现异常。应该还有些我们没注意到的线索。"
-      : "仔细观察：点击画面中任何你觉得可疑的地方。";
+    return missed ? "这里没有发现异常。应该还有些我们没注意到的线索。" : "";
   }
 
   function renderSceneTab(c, cs) {
@@ -1741,7 +1717,7 @@
             );
           })
           .join("")
-      : '<p class="found-empty">还没有发现。点击画面里你觉得可疑的地方，从最显眼的物件开始。</p>';
+      : '<p class="found-empty">还没有发现。</p>';
     var searchStatus = getSceneSearchStatus(c, cs, scene, false);
     return (
       renderTabHead(
@@ -1777,16 +1753,13 @@
       scene.hotspots.length +
       "</span></div>" +
       hotspotsHtml +
-      '<div class="scene-overlay-bottom"><span class="scene-tip">' +
-      icon("search") +
-      ' <span class="scene-tip-text">搜查模式 · 点击画面寻找线索</span></span></div>' +
       "</div>" +
       "</div>" +
       '<div class="scene-search-bar"><div class="scene-search-status" id="scene-search-status" role="status">' +
-      icon("search") +
-      "<span>" +
-      esc(searchStatus) +
-      '</span></div><button type="button" class="text-link scene-hint-link" data-action="open-hint">' +
+      (searchStatus
+        ? icon("search") + "<span>" + esc(searchStatus) + "</span>"
+        : "") +
+      '</div><button type="button" class="text-link scene-hint-link" data-action="open-hint">' +
       icon("bulb") +
       " 找不到？看提示</button></div>" +
       '<div class="scene-info-grid">' +
@@ -2039,7 +2012,7 @@
         "</ol>"
       : '<div class="notebook-empty"><span class="notebook-empty-icon">' +
         icon("pencil") +
-        "</span><strong>小本本还是空的</strong><p>去问嫌疑人“昨晚几点、在哪里”。他们说出具体时间时，话里的时间句会变成绿色，点一下就会按时间排在这里。</p>" +
+        "</span><strong>小本本还是空的</strong>" +
         (heardUnrecorded
           ? '<button type="button" class="btn btn-primary" data-action="switch-tab" data-tab="suspects">去问询室记下它们</button>'
           : "") +
@@ -2117,7 +2090,7 @@
             );
           })
           .join("")
-      : '<p class="float-nb-empty">还没有记下时间证言。<br>问询时，点绿色的时间句就会记到这里。</p>';
+      : '<p class="float-nb-empty">还没有记下时间证言。</p>';
     return (
       '<aside class="floating-notebook" aria-label="侦探小本本" style="--nb-zoom:' +
       state.notebookZoom +
@@ -2139,7 +2112,7 @@
           " 听到的时间句都记下了</span>") +
       '</div><ol class="float-nb-list">' +
       entries +
-      '</ol><footer class="float-nb-foot">被戳穿的证言会留下记号 <span aria-hidden="true">·</span> 可以用右上角按钮放大 / 缩小</footer></aside>'
+      "</ol></aside>"
     );
   }
 
@@ -2260,9 +2233,6 @@
       '<div class="interrogate-grid">' +
       '<div class="roster" role="group" aria-label="涉案人">' +
       roster +
-      '<div class="roster-note">' +
-      icon("info") +
-      " 带锁的话题需要相关证物，或先问清别的事。</div>" +
       "</div>" +
       '<section class="interrogation" aria-label="问询对话">' +
       '<header class="suspect-hero"><span class="portrait-lg"><img src="' +
@@ -2288,7 +2258,6 @@
       '</small></strong><span>已问询</span><button type="button" class="history-link" data-action="open-history">' +
       icon("file") +
       "完整记录</button></div></header>" +
-      '<div class="exchange-head"><span class="mini-label">当前对话</span><span class="exchange-hint">绿色时间句可点进小本本</span></div>' +
       '<div class="dialogue-log exchange-stage" id="dialogue-log" tabindex="0" aria-label="' +
       esc(suspect.name) +
       ' 的问询记录">' +
@@ -2303,9 +2272,7 @@
       "</div></div>" +
       '<div class="ask-actions"><button type="button" class="btn btn-primary btn-sm" data-action="open-evidence-picker">' +
       icon("fingerprint") +
-      " 出示证物</button><span class=\"ask-note\">把证物直接放到" +
-      esc(suspect.name) +
-      "面前，或对任何一句证言提出质疑。</span></div>" +
+      " 出示证物</button></div>" +
       "</section>" +
       "</div>"
     );
@@ -2404,7 +2371,7 @@
             icon("lock") +
             "</span><strong>尚未发现</strong><span>" +
             (currentFilter === "key" ? "关键线索" : ev.key ? "关键线索 · " + esc(ev.category) : esc(ev.category)) +
-            " · 等待收入证物夹</span></div>"
+            "</span></div>"
           );
         })
         .join("");
@@ -2436,15 +2403,8 @@
       keyList.length +
       "</strong></div></div>" +
       '<div class="evidence-grid">' +
-      (cardsHtml || '<div class="empty-state">这一类证物还没有找到。换个现场看看？</div>') +
-      "</div>" +
-      '<div class="evidence-footnote">' +
-      icon("info") +
-      " 已收入 " +
-      cs.evidence.length +
-      " / " +
-      c.evidence.length +
-      " 份证物。未发现的证物会留在原位，等待下一次勘察。</div>"
+      (cardsHtml || '<div class="empty-state">还没有找到。</div>') +
+      "</div>"
     );
   }
 
@@ -2594,7 +2554,7 @@
         icon("lock") +
         " 还有 " +
         gate.unexposed.length +
-        " 句关键证言没有被戳穿——回问询室，凭证据质疑</button>";
+        " 句关键证言没有被戳穿</button>";
     } else if (gate.core.length > 0) {
       truthList +=
         '<span class="truth-chip is-summary">' +
@@ -2628,19 +2588,6 @@
     var submitLabel = selectedSuspect
       ? "正式指认 · " + selectedSuspect.name
       : "先选一个你确信的人";
-    var chainNote = gate.ready
-      ? '<div class="chain-status is-ready"><span>' +
-        icon("check") +
-        " 关键线索与真话都已齐备。写下你的最终指认。</span></div>"
-      : '<div class="chain-status is-warn"><span>' +
-        icon("info") +
-        " 还差 " +
-        gate.missingKeyCount +
-        " 项关键线索、" +
-        gate.unexposedCount +
-        " 句关键谎言没有解决。</span><button type=\"button\" class=\"text-link\" data-action=\"open-hint\">" +
-        icon("bulb") +
-        " 要一点提示吗？</button></div>";
     return (
       renderTabHead(
         "指认真凶 · ACCUSATION",
@@ -2666,9 +2613,8 @@
       '</h2></div></div><div class="truth-list">' +
       (truthList || "") +
       "</div>" +
-      chainNote +
       "</section>" +
-      '<section class="question-card" data-question="culprit"><div class="q-head"><span class="q-no">?</span><div><h2>谁是真凶？</h2><p>这里没有手法和动机的选择题。你只需要回答：是谁。</p></div></div><div class="suspect-options" role="radiogroup" aria-label="真凶">' +
+      '<section class="question-card" data-question="culprit"><div class="q-head"><span class="q-no">?</span><div><h2>谁是真凶？</h2></div></div><div class="suspect-options" role="radiogroup" aria-label="真凶">' +
       culpritOptions +
       "</div></section>" +
       "</div>" +
@@ -2698,17 +2644,7 @@
       ">" +
       esc(submitLabel) +
       icon("arrow-right") +
-      "</button>" +
-      '<p class="draft-note">' +
-      (gate.ready
-        ? "证据和真话都齐了。指认正确，林渡会赞你有理有据；指认错误，被冤枉的人和围观者会质问你“真相就在眼前”。"
-        : "你现在就可以指认，但还缺 " +
-          gate.remainingCount +
-          " 项条件。猜对了，林渡会惊讶地说你竟然成功猜对；猜错了，会被指责太过自信、乱指认，并扣侦探分数。") +
-      "</p>" +
-      '<button type="button" class="text-link" data-action="open-hint">' +
-      icon("bulb") +
-      " 需要一点提示？</button></aside>" +
+      "</button></aside>" +
       "</div>"
     );
   }
@@ -3557,8 +3493,6 @@
       var nextHistory = $(".history-log");
       if (nextHistory) nextHistory.scrollTop = historyScroll;
     }
-    showToast("已记入小本本 · " + claim.time, "clue");
-    playSound("clue");
   }
 
   function submitChallenge(c, cs, suspectId, lineUid, evidenceId) {
@@ -3815,9 +3749,7 @@
         '<div class="paper-actions"><button type="button" class="btn btn-ink" data-action="close-modal" data-autofocus>' +
         (modal.firstTime ? "推门进去" : "收起简报") +
         icon("arrow-right") +
-        '</button><span class="paper-footnote">' +
-        icon("check") +
-        " 调查进度会自动保存</span></div>",
+        "</button></div>",
       { tone: "paper", size: "modal-wide", label: "案情简报" }
     );
   }
@@ -3854,13 +3786,6 @@
         );
       })
       .join("");
-    var unlocked = modal.unlockedHotspots || [];
-    var revealHtml =
-      unlocked.length > 0
-        ? '<div class="reveal-note">' +
-          icon("search") +
-          "<span>你注意到别处似乎也有异样。收起笔记后，回现场再仔细找找。</span></div>"
-        : "";
     return modalShell(
       '<div class="paper-top"><span class="paper-from">' +
         icon("pin") +
@@ -3878,15 +3803,10 @@
         '<div class="found-card-list">' +
         evidenceHtml +
         "</div>" +
-        revealHtml +
         '<div class="paper-actions"><button type="button" class="btn btn-ink" data-action="close-modal" data-autofocus>' +
         (modal.wasFound ? "收起记录" : "继续勘察") +
         icon("arrow-right") +
-        '</button><span class="paper-footnote">' +
-        (newSet.length > 0
-          ? "新证物已自动收入证物夹"
-          : "这条线索已经在证物夹里了") +
-        "</span></div>",
+        "</button></div>",
       { tone: "paper", label: hotspot.title + " · 现场发现" }
     );
   }
@@ -3912,9 +3832,7 @@
         esc(ev.insight) +
         '</p></div><div class="paper-actions"><button type="button" class="btn btn-ink" data-action="close-modal" data-autofocus>收好证物' +
         icon("check") +
-        '</button><span class="paper-footnote">' +
-        icon("info") +
-        " 想把它出示给谁？去问询室打开「出示证物」。</span></div>",
+        "</button></div>",
       { tone: "paper", label: ev.title + " · 证物详情" }
     );
   }
@@ -3959,17 +3877,10 @@
       })
       .join("");
     return modalShell(
-      '<div class="modal-head"><span class="eyebrow"><i class="eyebrow-dot"></i>出示证物</span><h2>把哪一件放到桌上？</h2><p>你正在面对 <strong>' +
-        esc(suspect.name) +
-        "</strong>（" +
-        esc(suspect.role) +
-        "）。已经出示过的证物不会重复记录。</p></div>" +
+      '<div class="modal-head"><span class="eyebrow"><i class="eyebrow-dot"></i>出示证物</span><h2>把哪一件放到桌上？</h2></div>' +
         (items
           ? '<div class="picker-grid">' + items + "</div>"
-          : '<div class="empty-state dark">证物夹还是空的。先去现场看看，或者问问嫌疑人。</div>') +
-        '<div class="modal-foot"><span class="modal-footnote">' +
-        icon("info") +
-        " 相关的证物可能撬开新的话题；无关的证物，对方也只会礼貌地看一眼。</span></div>",
+          : '<div class="empty-state dark">证物夹还是空的。</div>'),
       { tone: "dark", size: "modal-picker", label: "向" + suspect.name + "出示证物" }
     );
   }
@@ -3981,9 +3892,7 @@
     return modalShell(
       '<div class="modal-head"><span class="eyebrow"><i class="eyebrow-dot"></i>问询完整记录</span><h2>' +
         esc(suspect.name) +
-        '</h2><p>' +
-        esc(suspect.role) +
-        '。这里保留全部问答；主界面只显示最近一轮，以免对话越滚越长。</p></div>' +
+        "</h2></div>" +
         '<div class="history-log" tabindex="0" aria-label="' +
         esc(suspect.name) +
         ' 的完整问询记录">' +
@@ -4059,30 +3968,16 @@
             "</p></div></div>"
           );
         }).join("") +
-        '<p class="challenge-feedback-hint">' +
-        icon("info") +
-        " 换一件证物再试，或者收起记录，回去再找找。</p></div>";
+        "</div>";
     }
     return modalShell(
-      '<div class="modal-head"><span class="eyebrow"><i class="eyebrow-dot"></i>提出质疑</span><h2>你凭什么质疑这句话？</h2><p>' +
-        esc(suspect.name) +
-        "说：</p><blockquote class=\"challenge-statement\">" +
+      '<div class="modal-head"><span class="eyebrow"><i class="eyebrow-dot"></i>提出质疑</span><h2>你凭什么质疑这句话？</h2><blockquote class="challenge-statement">' +
         esc(entry.text) +
         "</blockquote></div>" +
         feedbackHtml +
-        (feedbackHtml
-          ? '<div class="challenge-pick-label"><span class="mini-label">换一件证物再试</span><span class="mini-count">已收集 ' +
-            available.length +
-            " 件</span></div>"
-          : '<div class="challenge-pick-label"><span class="mini-label">拿出证物</span><span class="mini-count">已收集 ' +
-            available.length +
-            " 件</span></div>") +
         (items
           ? '<div class="picker-grid">' + items + "</div>"
-          : '<div class="empty-state dark">证物夹还是空的，先去现场找找能推翻这句话的东西。</div>') +
-        '<div class="modal-foot"><span class="modal-footnote">' +
-        icon("info") +
-        " 每一句证言都可以质疑。证据对不上，对方不会改口；真正的谎话，只有对得上的证据能戳穿。</span></div>",
+          : '<div class="empty-state dark">证物夹还是空的。</div>'),
       { tone: "dark", size: "modal-picker", label: "质疑 " + suspect.name + " 的这句话" }
     );
   }
@@ -4110,14 +4005,6 @@
         "</em></div><p>" +
         esc(hint.text) +
         "</p></div>" +
-        '<p class="hint-note">' +
-        icon("info") +
-        (state.hintFree
-          ? " 这一次提示由林渡协查，不扣评级。"
-          : " 每看一条提示，结案评级会轻微下降；当前已使用 " +
-            cs.hintsUsed +
-            " 次。") +
-        "</p>" +
         '<div class="modal-actions"><button type="button" class="btn btn-primary" data-action="close-modal" data-autofocus>知道了' +
         icon("check") +
         "</button>" +
@@ -4132,7 +4019,7 @@
       '<div class="confirm-head"><span class="confirm-icon">' +
         icon("alert") +
         '</span><div><span class="eyebrow"><i class="eyebrow-dot"></i>清空记录</span><h2>把这一案翻回第一页？</h2></div></div>' +
-        '<p class="confirm-text">现场笔记、证物夹、问询记录和推理草稿都会被清空，已使用的提示次数与评级也会一并归零；如果本案已经结案，本案对应的名望、称号进度与案卷印章也会一并回退。此操作无法撤销。</p>' +
+        '<p class="confirm-text">本案进度会清空，已结案带来的名望与案卷印章也会回退，无法撤销。</p>' +
         '<div class="modal-actions"><button type="button" class="btn btn-dark-ghost" data-action="close-modal" data-autofocus>再想想</button><button type="button" class="btn btn-danger" data-action="confirm-reset">' +
         icon("refresh") +
         " 清空本案</button></div>",
@@ -4480,7 +4367,7 @@
       pad2(index + 1) +
       " / " +
       pad2(story.lines.length) +
-      '</span><div class="story-controls"><span class="story-click-hint">点击任意处继续</span><button type="button" class="story-next" data-action="story-next" data-autofocus>' +
+      '</span><div class="story-controls"><button type="button" class="story-next" data-action="story-next" data-autofocus>' +
       finalLabel +
       " " +
       icon(isLast ? "arrow-right" : "chevron-right") +

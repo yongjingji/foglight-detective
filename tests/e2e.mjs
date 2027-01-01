@@ -753,7 +753,6 @@ async function main() {
         beforeDisabled,
         afterDisabled: afterBtn ? afterBtn.disabled : null,
         label: afterBtn ? afterBtn.innerText : "",
-        warning: q(".draft-note")?.innerText || "",
         lockedChips: document.querySelectorAll(".truth-chip.is-locked").length,
         pendingChips: document.querySelectorAll(".truth-chip.is-pending").length
       };
@@ -1121,8 +1120,7 @@ async function main() {
       return {
         open: !!document.querySelector(".modal .hint-card"),
         hintsUsed: cs.hintsUsed,
-        freeHintUsed: cs.freeHintUsed,
-        note: document.querySelector(".hint-note")?.innerText || ""
+        freeHintUsed: cs.freeHintUsed
       };
     })()`);
     await cdp.screenshot("15c-free-hint.png");
@@ -1257,7 +1255,8 @@ async function main() {
       return {
         clicked: true,
         timeline: (save.cases.clocktower.timeline || []).length,
-        recordedSpans: document.querySelectorAll(".dialogue-log .time-link.is-recorded").length
+        recordedSpans: document.querySelectorAll(".dialogue-log .time-link.is-recorded").length,
+        toastText: (document.getElementById("toast-root")?.innerText || "").trim()
       };
     })()`);
     await sleep(100);
@@ -1321,7 +1320,6 @@ async function main() {
         lockedChips: document.querySelectorAll(".truth-chip.is-locked").length,
         beforeSelectDisabled: before,
         afterSelectDisabled: q(".draft-card .btn-block")?.disabled,
-        warning: q(".draft-note")?.innerText || "",
         horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 1
       };
     })()`);
@@ -1329,7 +1327,7 @@ async function main() {
 
     /* -------------------- Hints, reset and sound toggle ------------------- */
     await cdp.evaluate(
-      "document.querySelector('.draft-card .text-link[data-action=\"open-hint\"]').click(); true"
+      "document.querySelector('.icon-btn[data-action=\"open-hint\"]').click(); true"
     );
     await sleep(150);
     results.mobileHint = await cdp.evaluate(`(() => {
@@ -1428,8 +1426,7 @@ async function main() {
     check(
       results.case1EarlyAccusation?.beforeDisabled === true &&
         results.case1EarlyAccusation?.afterDisabled === false &&
-        results.case1EarlyAccusation?.lockedChips === 1 &&
-        (results.case1EarlyAccusation?.warning || "").includes("你现在就可以指认"),
+        results.case1EarlyAccusation?.lockedChips === 1,
       "accusation should be available as soon as a suspect is selected, even before clues are found"
     );
     check(results.case1Interrogation?.missingPresentation?.length === 0, "case 1 has evidence not presented to every suspect");
@@ -1502,7 +1499,7 @@ async function main() {
     check(results.homeSolved?.incomingUnlocked === 2 && results.homeSolved?.incomingLocked === 1, "profile should unlock the first two incoming previews");
     check((results.homeSolved?.profileFriend || "").includes("门禁卡"), "profile should show Lin Du's latest note from case 2");
     check(results.freeHintEntry?.hash === "#/case/gallery" && results.freeHintEntry?.tab === "scene" && results.freeHintEntry?.modalOpen === false && results.freeHintEntry?.storyOpen === false, "clicking a case cover should navigate directly when story and briefing were already seen");
-    check(results.freeHint?.open === true && results.freeHint?.hintsUsed === 0 && results.freeHint?.freeHintUsed === true && (results.freeHint?.note || "").includes("不扣评级"), "rank perk should make the first hint in a fresh case free");
+    check(results.freeHint?.open === true && results.freeHint?.hintsUsed === 0 && results.freeHint?.freeHintUsed === true, "rank perk should make the first hint in a fresh case free");
     check((results.resetSolvedDialogText || "").includes("名望") && (results.resetSolvedDialogText || "").includes("案卷印章"), "reset dialog should warn that reputation and seals roll back");
     check(JSON.stringify(results.resetSolvedCase?.solvedKeys) === '["clocktower"]' && results.resetSolvedCase?.reputation === 120 && results.resetSolvedCase?.evidence === 0 && results.resetSolvedCase?.solved === false && results.resetSolvedCase?.modalClosed === true, "resetting a solved case should remove its profile entry and roll reputation back");
     check(results.earlyCorrectButton?.disabled === false, "accusation should be clickable immediately after a reset");
@@ -1522,12 +1519,12 @@ async function main() {
     check(results.mobileStory?.open === true && results.mobileStory?.storyOverflow === false, "mobile story should render without horizontal overflow");
     check(results.mobileBriefing?.open === true && results.mobileBriefing?.label === "案情简报", "mobile story skip should lead to the briefing");
     check(results.mobileBriefingClosed === true, "mobile briefing should close");
-    check(results.mobileSceneSearch?.visibleHotspotMarkers === 0 && (results.mobileSceneSearch?.status || "").length > 0, "mobile scene should hide unfound clue markers and show a search hint");
+    check(results.mobileSceneSearch?.visibleHotspotMarkers === 0, "mobile scene should hide unfound clue markers");
     check(results.mobileSuspects?.activeTab === "suspects", "mobile suspects tab should be active");
     check(results.mobileSuspects?.bubbles > 0, "mobile suspect dialogue should render bubbles");
     check(results.mobileSuspects?.timeLinks >= 1 && results.mobileSuspects?.challengeButtons >= 1, "mobile interrogation should render green time links and a challenge control on suspect lines");
     check(results.mobileSuspects?.horizontalOverflow === false, "mobile suspects has horizontal overflow");
-    check(results.mobileInlineRecord?.clicked === true && results.mobileInlineRecord?.timeline === 1 && results.mobileInlineRecord?.recordedSpans >= 1, "clicking a green time phrase should record it directly without a popup");
+    check(results.mobileInlineRecord?.clicked === true && results.mobileInlineRecord?.timeline === 1 && results.mobileInlineRecord?.recordedSpans >= 1 && results.mobileInlineRecord?.toastText === "", "clicking a green time phrase should only dim it, with no popup or toast");
     check(results.mobileEvidence?.horizontalOverflow === false, "mobile evidence has horizontal overflow");
     check(results.mobileNotebook?.activeTab === "notebook" && results.mobileNotebook?.empty === false && results.mobileNotebook?.entries === 1 && results.mobileNotebook?.heardUnrecorded >= 1 && results.mobileNotebook?.horizontalOverflow === false, "mobile notebook should show the directly recorded claim and remaining unheard claims");
     check(results.mobileFloatNotebook?.open === true && results.mobileFloatNotebook?.entries === 1 && results.mobileFloatNotebook?.zoom === "100%" && results.mobileFloatNotebook?.horizontalOverflow === false, "mobile floating notebook should overlay the page with its recorded timeline");
@@ -1542,8 +1539,7 @@ async function main() {
         results.mobileDeduction?.truthChips === 1 &&
         results.mobileDeduction?.lockedChips === 1 &&
         results.mobileDeduction?.beforeSelectDisabled === true &&
-        results.mobileDeduction?.afterSelectDisabled === false &&
-        (results.mobileDeduction?.warning || "").includes("你现在就可以指认"),
+        results.mobileDeduction?.afterSelectDisabled === false,
       "mobile accusation should allow selecting and accusing immediately, while still showing pending clues as a generic (not per-line) hint"
     );
     check(results.mobileDeduction?.horizontalOverflow === false, "mobile deduction has horizontal overflow");
