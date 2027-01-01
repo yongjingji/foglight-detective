@@ -1,0 +1,14 @@
+# Local test / preview artifacts
+tests/shots/
+tests/e2e-profile/
+tests/edge-profile/
+tests/pip-tmp/
+tests/pylibs/
+tests/server*.log
+tests/server.pid
+tests/e2e-output.txt
+.browser-profile/
+tools/__pycache__/
+__pycache__/
+.DS_Store
+Thumbs.db
