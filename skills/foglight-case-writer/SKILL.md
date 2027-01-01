@@ -93,7 +93,7 @@ description: >-
    ```powershell
    git commit -m "feat: 新增案件《案件标题》"
    ```
-3. 运行 `git push origin main`。不要 force push，不要改写远程历史。如果推送失败，保留本地提交并如实报告错误（权限、网络、non-fast-forward 等），给出用户需要执行或检查的命令，不要假装已发布。
+3. 运行 `git push origin main`。不要 force push，不要改写远程历史。如果推送失败，保留本地提交并如实报告错误（权限、网络、non-fast-forward 等），给出用户需要执行或检查的命令，不要假装已发布。若遇到 HTTPS / 凭据助手权限报错，按 `references/website-map.md` 的“推送排障”处理，不要关闭 TLS 校验，也不要把 token 或密码写进文件或对话。
 4. 推送成功后用 `git status --short --branch` 确认没有未推送提交；如果环境支持，可再检查 GitHub Pages 地址。GitHub Pages 重新构建通常需要 1–3 分钟，在交付里把线上地址告诉用户，并提醒稍后再刷新。
 5. 如果用户本次明确说“先不要发布”，跳过提交/推送，交付时说明改动只留在本地。
 

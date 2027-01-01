@@ -90,6 +90,13 @@ C:\Users\季永静\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\n
 - 如果 push 失败，保留本地提交，如实告诉用户错误信息和处理办法，不要声称已发布。
 - 推送成功后，告诉用户线上地址。GitHub Pages 重新构建通常需要 1–3 分钟；如想要更强确认，可以在稍后检查线上页面。
 
+### 推送排障（本机 DSH 环境）
+
+- 在本机 DSH 沙箱中曾遇到 `schannel: ... SEC_E_NO_CREDENTIALS`。当前仓库已在本机 `.git/config` 配置 `http.sslBackend=openssl` 和 `http.sslCAInfo=<仓库>/.git/foglight-ca-bundle.pem`，并已实际验证 `git push origin main` 成功。
+- 如果新对话仍报 `couldn't create signal pipe` 或 `could not read Username`，通常是沙箱不允许 Git 启动凭据助手。可以在允许启动凭据助手的权限下重试（可能需要用户批准或完整权限）；仍失败就如实告诉用户，请他在普通终端执行 `git push origin main`。
+- 不要关闭 TLS 校验（不要用 `http.sslVerify=false`），不要 force push，不要把 GitHub token 或密码写进文件、命令或对话。
+- 如果 `.git/foglight-ca-bundle.pem` 不存在，可用本机 Python 的 `ssl.create_default_context()` 证书生成一份 PEM CA bundle，并设置仓库本地 `http.sslCAInfo`。注意这只影响本机仓库，不会随 GitHub 同步。
+
 ## 测试档案
 
 `tests/e2e.mjs` 的默认流程会完整通关现有两案，不一定会自动游玩新加的案件。`tests/validate.js` 会自动校验 `FOGLIGHT_CASES` 里的每一案。新案至少要过 `validate.js`；如果希望更强的回归保障，可仿照现有 E2E 为它增加针对性的检查，或至少人工试玩完整流程。
