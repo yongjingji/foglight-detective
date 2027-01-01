@@ -103,9 +103,28 @@ node tests\e2e.mjs
 - [ ] `index.html` 版本号已递增。
 - [ ] `README.md` 更新。
 - [ ] `validate.js` 实际通过；`e2e.mjs` 的结果如实报告。
-- [ ] 没有未经允许 `git push`。
+- [ ] 已默认提交并推送到 GitHub（除非用户明确说先不发布）；`git status` 确认没有未推送提交。
 
-## 7. 告诉用户的交付摘要
+## 7. 自动提交与推送
+
+在用户确认定稿且校验通过后，默认执行：
+
+```powershell
+git status --short
+# 只 add 本次任务涉及的文件
+git add <本次相关文件>
+git commit -m "feat: 新增案件《案件标题》"
+git push origin main
+git status --short --branch
+```
+
+- 不要把用户遗留的无关改动一起暂存/推送。
+- 不要 force push；不要改写远程历史。
+- 如果 `git push` 失败（权限、网络、non-fast-forward 等），保留本地提交，向用户如实报告错误，不要谎称已上线。
+- 推送成功后告诉用户 GitHub Pages 地址；Pages 重新构建通常需要 1–3 分钟。
+- 如果用户在本次对话中明确说“先别发布”，则跳过 commit/push，并说明改动只留在本地。
+
+## 8. 告诉用户的交付摘要
 
 用简短中文说明：
 
@@ -113,5 +132,5 @@ node tests\e2e.mjs
 2. 哪些内容来自用户原文，哪些是助手补充并已确认的；
 3. `node tests/validate.js` 是否通过；`node tests/e2e.mjs` 是否通过（如未运行说明原因）；
 4. 本地怎么打开预览；
-5. GitHub 是否需要用户手动推送，以及是否需要帮忙继续做；
+5. 是否已经推送到 GitHub；如果推送失败，具体原因是什么；
 6. 如果后续还要改台词/新增彩蛋，直接在这个新对话里继续说明即可。

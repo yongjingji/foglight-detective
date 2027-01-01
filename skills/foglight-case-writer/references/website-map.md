@@ -52,7 +52,7 @@ python -m http.server 8080
 https://yongjingji.github.io/foglight-detective/
 ```
 
-是否已经推送以用户本地 Git 状态为准；技能不能假设改动已上网。
+是否已经推送以用户本地 Git 状态为准；技能不能假设改动已上网。技能默认会在新案校验通过后提交并推送，交付前用 `git status --short --branch` 和 `git log -1` 核对。
 
 ## 校验命令
 
@@ -75,8 +75,20 @@ C:\Users\季永静\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\n
 
 - 本地仓库：`foglight-detective/.git`，分支 `main`，远程 `origin` 指向 `https://github.com/yongjingji/foglight-detective.git`。
 - 当前版本通常落后或领先远程；推送前用 `git status` 确认。
-- **未经用户明确同意，不要自动 `git push`、发布或改写远程。**
-- 用户要求发布时，先完成校验，再提交并推送；等 GitHub Pages 重新构建（通常 1–3 分钟）后告诉用户访问地址。
+- **默认自动提交并推送**：用户确认定稿、案件校验通过后，按下面步骤提交并推送到 `origin main`；除非用户在本次对话明确说“先别发布 / 只改本地”，或存在无法安全处理的无关改动、权限错误、远程冲突。
+- 不要 force push，不要改写远程历史；只暂存本次任务涉及的文件。
+- 推送命令：
+
+  ```powershell
+  git status --short
+  git add <本次相关文件>
+  git commit -m "feat: 新增案件《案件标题》"
+  git push origin main
+  git status --short --branch
+  ```
+
+- 如果 push 失败，保留本地提交，如实告诉用户错误信息和处理办法，不要声称已发布。
+- 推送成功后，告诉用户线上地址。GitHub Pages 重新构建通常需要 1–3 分钟；如想要更强确认，可以在稍后检查线上页面。
 
 ## 测试档案
 
