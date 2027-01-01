@@ -1249,6 +1249,7 @@ async function main() {
       const q = (selector) => document.querySelector(selector);
       const link = q(".dialogue-log .time-link[data-action='record-claim']");
       if (!link) return { clicked: false };
+      const firstMessage = q(".dialogue-log .msg");
       link.click();
       await sleep(150);
       const save = JSON.parse(localStorage.getItem("foglight_files_save_v3"));
@@ -1256,7 +1257,9 @@ async function main() {
         clicked: true,
         timeline: (save.cases.clocktower.timeline || []).length,
         recordedSpans: document.querySelectorAll(".dialogue-log .time-link.is-recorded").length,
-        toastText: (document.getElementById("toast-root")?.innerText || "").trim()
+        toastText: (document.getElementById("toast-root")?.innerText || "").trim(),
+        sameDialogueNodes: !!firstMessage && document.contains(firstMessage) && q(".dialogue-log .msg") === firstMessage,
+        fabCount: q(".notebook-fab em")?.textContent || ""
       };
     })()`);
     await sleep(100);
@@ -1524,7 +1527,15 @@ async function main() {
     check(results.mobileSuspects?.bubbles > 0, "mobile suspect dialogue should render bubbles");
     check(results.mobileSuspects?.timeLinks >= 1 && results.mobileSuspects?.challengeButtons >= 1, "mobile interrogation should render green time links and a challenge control on suspect lines");
     check(results.mobileSuspects?.horizontalOverflow === false, "mobile suspects has horizontal overflow");
-    check(results.mobileInlineRecord?.clicked === true && results.mobileInlineRecord?.timeline === 1 && results.mobileInlineRecord?.recordedSpans >= 1 && results.mobileInlineRecord?.toastText === "", "clicking a green time phrase should only dim it, with no popup or toast");
+    check(
+      results.mobileInlineRecord?.clicked === true &&
+        results.mobileInlineRecord?.timeline === 1 &&
+        results.mobileInlineRecord?.recordedSpans >= 1 &&
+        results.mobileInlineRecord?.toastText === "" &&
+        results.mobileInlineRecord?.sameDialogueNodes === true &&
+        results.mobileInlineRecord?.fabCount === "1",
+      "clicking a green time phrase should only dim it in place, with no dialogue restart, popup or toast"
+    );
     check(results.mobileEvidence?.horizontalOverflow === false, "mobile evidence has horizontal overflow");
     check(results.mobileNotebook?.activeTab === "notebook" && results.mobileNotebook?.empty === false && results.mobileNotebook?.entries === 1 && results.mobileNotebook?.heardUnrecorded >= 1 && results.mobileNotebook?.horizontalOverflow === false, "mobile notebook should show the directly recorded claim and remaining unheard claims");
     check(results.mobileFloatNotebook?.open === true && results.mobileFloatNotebook?.entries === 1 && results.mobileFloatNotebook?.zoom === "100%" && results.mobileFloatNotebook?.horizontalOverflow === false, "mobile floating notebook should overlay the page with its recorded timeline");

@@ -3475,23 +3475,38 @@
   function recordClaim(c, cs, claimId) {
     var claim = getClaim(c, claimId);
     if (!claim) return;
-    if (cs.timeline.indexOf(claimId) !== -1) {
-      showToast("这条时间证言已经记在小本本上了。", "info");
-      return;
-    }
-    if (cs.claimsHeard.indexOf(claimId) === -1) {
-      showToast("你还没有听到这句证言。", "info");
-      return;
-    }
+    if (cs.timeline.indexOf(claimId) !== -1) return;
+    if (cs.claimsHeard.indexOf(claimId) === -1) return;
     cs.timeline.push(claimId);
-    var historyEl = $(".history-log");
-    var historyScroll = historyEl ? historyEl.scrollTop : 0;
     persist();
-    renderApp({ keepScroll: true });
-    if (state.modal) {
-      renderModal();
-      var nextHistory = $(".history-log");
-      if (nextHistory) nextHistory.scrollTop = historyScroll;
+    /* 只把这句话原地变暗，不重绘对话，避免整轮问答重新播放。 */
+    $$(".time-link[data-action='record-claim']")
+      .filter(function (el) {
+        return el.getAttribute("data-claim") === claimId;
+      })
+      .forEach(function (button) {
+        var span = document.createElement("span");
+        span.className = "time-link is-recorded";
+        span.title = "已记入小本本";
+        span.textContent = button.textContent;
+        button.parentNode.replaceChild(span, button);
+      });
+    var navCount = $('.nav-item[data-tab="notebook"] .nav-text small');
+    if (navCount) {
+      navCount.textContent =
+        "已记 " + cs.timeline.length + "/" + (c.timeClaims || []).length;
+    }
+    var fabCount = $(".notebook-fab em");
+    if (fabCount) fabCount.textContent = cs.timeline.length;
+    if (state.notebookOpen) {
+      var panel = $(".floating-notebook");
+      if (panel) {
+        var list = $(".float-nb-list", panel);
+        var scroll = list ? list.scrollTop : 0;
+        panel.outerHTML = renderNotebookOverlay(c, cs);
+        var nextList = $(".float-nb-list");
+        if (nextList) nextList.scrollTop = scroll;
+      }
     }
   }
 
