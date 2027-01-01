@@ -7,7 +7,7 @@
   var CASES = window.FOGLIGHT_CASES || [];
   var CASE_MAP = window.FOGLIGHT_CASE_MAP || {};
   var INCOMING = window.FOGLIGHT_INCOMING || [];
-  var STORAGE_KEY = "foglight_files_save_v2";
+  var STORAGE_KEY = "foglight_files_save_v3";
   var CATEGORY_ORDER = ["物证", "书证", "证言", "观察"];
   var CATEGORY_ICON = {
     物证: "fingerprint",
@@ -85,6 +85,7 @@
   var audioCtx = null;
   var storyTimer = null;
   var lastRouteKey = null;
+  var logEntrySeq = 0;
 
   var state = {
     view: "home",
@@ -98,7 +99,9 @@
     hintFree: false,
     verdictErrors: {},
     previousFocus: null,
-    tabEnterKey: 0
+    tabEnterKey: 0,
+    notebookOpen: false,
+    notebookZoom: 1
   };
 
   /* ------------------------------------------------------------------ */
@@ -187,6 +190,7 @@
       timeline: [],
       challenges: [],
       wrongAccusations: 0,
+      prematureAccusations: 0,
       logs: {},
       verdict: { culprit: "", method: "", motive: "" },
       wrongSubmits: 0,
@@ -268,6 +272,11 @@
         }
       });
     }
+    Object.keys(logs).forEach(function (suspectId) {
+      logs[suspectId].forEach(function (entry) {
+        if (entry.kind === "suspect" && !entry.uid) entry.uid = nextLineUid();
+      });
+    });
     var out = Object.assign(base, raw);
     out.evidence = uniqueArray(raw.evidence).filter(function (id) {
       return evidenceIds.indexOf(id) !== -1;
@@ -301,6 +310,7 @@
       return challengeIds.indexOf(id) !== -1;
     });
     out.wrongAccusations = Math.max(0, parseInt(raw.wrongAccusations, 10) || 0);
+    out.prematureAccusations = Math.max(0, parseInt(raw.prematureAccusations, 10) || 0);
     out.logs = logs;
     out.verdict = Object.assign({ culprit: "", method: "", motive: "" }, raw.verdict || {});
     out.wrongSubmits = Math.max(0, parseInt(raw.wrongSubmits, 10) || 0);
@@ -740,6 +750,7 @@
     state.view = "home";
     state.caseId = null;
     state.modal = null;
+    state.notebookOpen = false;
     state.verdictErrors = {};
     document.title = "雾灯档案 · 原创互动探案";
     document.body.classList.remove("is-playing");
@@ -1410,7 +1421,7 @@
         icon: "scales",
         label: "指认真凶",
         mobile: "指认",
-        count: cs.solved ? "已结案" : gate.ready ? "可指认" : "待查证",
+        count: cs.solved ? "已结案" : gate.ready ? "证据齐备" : "可随时指认",
         countLabel: ""
       }
     ];
@@ -1465,7 +1476,7 @@
                 ? "已归档"
                 : gate.ready
                 ? "证据与真话都已齐备"
-                : "还差 " + gate.remainingCount + " 项条件"
+                : "尚缺 " + gate.remainingCount + " 项 · 可随时指认"
               : item.countLabel + " " + item.count) +
             "</small></span>" +
             '<span class="nav-dot" aria-hidden="true"></span>' +
@@ -1479,7 +1490,7 @@
       '</span><div><strong>调查手记</strong><p>' +
       (cs.solved
         ? "案子已经合上。你可以回读任何一个现场，或者再翻一次结案报告。"
-        : "听到具体时间，点一下记进小本；如果哪句证言和证物对不上，就当场“质疑”。") +
+        : "绿色时间句点一下就能记进小本本；每一句证言都可以质疑，但质疑要拿证据。") +
       "</p></div></div>" +
       '<div class="side-actions">' +
       (c.story
@@ -1584,6 +1595,7 @@
       "</div></main>" +
       "</div>" +
       mobileNav +
+      renderNotebookOverlay(c, cs) +
       "</div>"
     );
   }
@@ -1812,6 +1824,90 @@
     });
   }
 
+  function nextLineUid() {
+    logEntrySeq += 1;
+    return "ln-" + Date.now().toString(36) + "-" + logEntrySeq;
+  }
+
+  function claimMatchesText(claim, text) {
+    return (claim.highlights || []).some(function (phrase) {
+      return phrase && text.indexOf(phrase) !== -1;
+    });
+  }
+
+  var LIN_CHALLENGE_DEFENSE = [
+    "“说话客气点。”林渡往前半步，挡在桌边，“他是我请来查案的，轮不到你这么挖苦。”",
+    "“别理他，继续问。我就在这儿。”"
+  ];
+
+  function getSuspectLogEntry(cs, suspectId, lineUid) {
+    var log = cs.logs && cs.logs[suspectId];
+    if (!Array.isArray(log)) return null;
+    return (
+      log.find(function (entry) {
+        return entry && entry.kind === "suspect" && entry.uid === lineUid;
+      }) || null
+    );
+  }
+
+  function getLineChallengeState(c, cs, text) {
+    var solved = [];
+    var unresolved = [];
+    (c.challenges || []).forEach(function (challenge) {
+      var claim = getClaim(c, challenge.claimId);
+      if (!claim || !claimMatchesText(claim, text)) return;
+      if (cs.challenges.indexOf(challenge.id) !== -1) solved.push(challenge.id);
+      else unresolved.push(challenge.id);
+    });
+    return { solved: solved, unresolved: unresolved };
+  }
+
+  function renderSuspectText(text, c, cs) {
+    var matches = [];
+    (c.timeClaims || []).forEach(function (claim) {
+      if (cs.claimsHeard.indexOf(claim.id) === -1) return;
+      (claim.highlights || []).forEach(function (phrase) {
+        if (!phrase) return;
+        var from = 0;
+        var index;
+        while ((index = text.indexOf(phrase, from)) !== -1) {
+          matches.push({ start: index, end: index + phrase.length, claim: claim });
+          from = index + phrase.length;
+        }
+      });
+    });
+    matches.sort(function (a, b) {
+      return a.start - b.start || b.end - b.start - (a.end - a.start);
+    });
+    var chosen = [];
+    var lastEnd = 0;
+    matches.forEach(function (match) {
+      if (match.start >= lastEnd) {
+        chosen.push(match);
+        lastEnd = match.end;
+      }
+    });
+    var html = "";
+    var position = 0;
+    chosen.forEach(function (match) {
+      html += esc(text.slice(position, match.start));
+      var snippet = esc(text.slice(match.start, match.end));
+      if (cs.timeline.indexOf(match.claim.id) !== -1) {
+        html += '<span class="time-link is-recorded" title="已记入小本本">' + snippet + "</span>";
+      } else {
+        html +=
+          '<button type="button" class="time-link" data-action="record-claim" data-claim="' +
+          esc(match.claim.id) +
+          '" title="点一下，记入小本本">' +
+          snippet +
+          "</button>";
+      }
+      position = match.end;
+    });
+    html += esc(text.slice(position));
+    return html;
+  }
+
   function renderDialogueEntries(c, cs, suspect, entries, animate) {
     return entries
       .map(function (entry, index) {
@@ -1831,13 +1927,24 @@
           );
         }
         if (entry.kind === "suspect") {
+          var challengeState = getLineChallengeState(c, cs, entry.text);
+          var challengeControl =
+            challengeState.solved.length > 0 && challengeState.unresolved.length === 0
+              ? '<span class="challenge-done">已戳穿</span>'
+              : '<button type="button" class="challenge-link" data-action="open-challenge" data-suspect="' +
+                esc(suspect.id) +
+                '" data-line="' +
+                esc(entry.uid || "") +
+                '">质疑</button>';
           return (
             '<div class="msg msg-suspect"' +
             delay +
             '><span class="msg-avatar"><img src="' +
             esc(suspect.avatar) +
-            '" alt=""></span><div class="bubble">' +
-            esc(entry.text) +
+            '" alt=""></span><div class="msg-suspect-body"><div class="bubble">' +
+            renderSuspectText(entry.text, c, cs) +
+            "</div>" +
+            challengeControl +
             "</div></div>"
           );
         }
@@ -1932,7 +2039,7 @@
         "</ol>"
       : '<div class="notebook-empty"><span class="notebook-empty-icon">' +
         icon("pencil") +
-        "</span><strong>小本本还是空的</strong><p>去问嫌疑人“昨晚几点、在哪里”。他们说出具体时间时，对话下方会出现可以记入的证言；点一下，就会按时间排在这里。</p>" +
+        "</span><strong>小本本还是空的</strong><p>去问嫌疑人“昨晚几点、在哪里”。他们说出具体时间时，话里的时间句会变成绿色，点一下就会按时间排在这里。</p>" +
         (heardUnrecorded
           ? '<button type="button" class="btn btn-primary" data-action="switch-tab" data-tab="suspects">去问询室记下它们</button>'
           : "") +
@@ -1941,7 +2048,7 @@
       renderTabHead(
         "侦探小本本 · NOTEBOOK",
         "谁，在什么时候，做了什么",
-        "把听来的时间排成一条线。它们不一定都是真的——被戳穿的证言会留下记号。",
+        "把听来的时间排成一条线。问询时点绿色的时间句就能记下来；被戳穿的证言会留下记号。",
         "book"
       ) +
       '<section class="notebook-board"><div class="notebook-top"><div><span class="mini-label">证言时间轴</span><h2>你的时间线</h2></div><div class="notebook-count"><strong>' +
@@ -1965,6 +2072,74 @@
       "</div>" +
       timelineHtml +
       "</section>"
+    );
+  }
+
+  function renderNotebookOverlay(c, cs) {
+    var claims = (c.timeClaims || [])
+      .filter(function (claim) {
+        return cs.timeline.indexOf(claim.id) !== -1;
+      })
+      .sort(function (a, b) {
+        return a.minutes - b.minutes;
+      });
+    var total = (c.timeClaims || []).length;
+    var heardUnrecorded = cs.claimsHeard.filter(function (id) {
+      return cs.timeline.indexOf(id) === -1;
+    }).length;
+    if (!state.notebookOpen) {
+      return (
+        '<button type="button" class="notebook-fab" data-action="toggle-notebook" aria-label="打开悬浮侦探小本本" title="打开侦探小本本">' +
+        '<span class="notebook-fab-icon">' +
+        icon("book") +
+        '</span><span class="notebook-fab-text">小本本</span><em>' +
+        cs.timeline.length +
+        "</em></button>"
+      );
+    }
+    var entries = claims.length
+      ? claims
+          .map(function (claim) {
+            var suspect = getSuspect(c, claim.suspectId);
+            var challenge = getClaimChallenge(c, claim.id);
+            var busted = !!challenge && cs.challenges.indexOf(challenge.id) !== -1;
+            return (
+              '<li class="float-nb-entry' +
+              (busted ? " is-busted" : "") +
+              '"><span class="float-nb-time">' +
+              esc(claim.time) +
+              '</span><div class="float-nb-copy"><p>' +
+              esc(claim.text) +
+              "</p><small>" +
+              esc(suspect ? suspect.name + " · " + suspect.role : "") +
+              (busted ? " · 已戳穿" : "") +
+              "</small></div></li>"
+            );
+          })
+          .join("")
+      : '<p class="float-nb-empty">还没有记下时间证言。<br>问询时，点绿色的时间句就会记到这里。</p>';
+    return (
+      '<aside class="floating-notebook" aria-label="侦探小本本" style="--nb-zoom:' +
+      state.notebookZoom +
+      '"><header class="float-nb-head"><div class="float-nb-title">' +
+      icon("book") +
+      '<div><span class="mini-label">侦探小本本</span><strong>证言时间轴</strong></div></div>' +
+      '<div class="float-nb-controls"><button type="button" class="float-nb-btn" data-action="notebook-zoom-out" aria-label="缩小">−</button><span class="float-nb-zoom">' +
+      Math.round(state.notebookZoom * 100) +
+      '%</span><button type="button" class="float-nb-btn" data-action="notebook-zoom-in" aria-label="放大">＋</button><button type="button" class="float-nb-btn float-nb-close" data-action="close-notebook" aria-label="关闭小本本">×</button></div></header>' +
+      '<div class="float-nb-meta"><span>已记录 <strong>' +
+      cs.timeline.length +
+      "</strong> / " +
+      total +
+      " 条</span>" +
+      (heardUnrecorded
+        ? '<span class="float-nb-pending">还有 ' + heardUnrecorded + " 条没记入</span>"
+        : '<span class="float-nb-ok">' +
+          icon("check") +
+          " 听到的时间句都记下了</span>") +
+      '</div><ol class="float-nb-list">' +
+      entries +
+      '</ol><footer class="float-nb-foot">被戳穿的证言会留下记号 <span aria-hidden="true">·</span> 可以用右上角按钮放大 / 缩小</footer></aside>'
     );
   }
 
@@ -2079,7 +2254,7 @@
       renderTabHead(
         "嫌疑人问询 · INTERROGATION",
         "听他们怎么说",
-        "同一件事，三个人有三种说法。先问完能问的，再把证物摆到桌上——注意谁改了口，谁的手突然藏了起来。",
+        "同一件事，三个人有三种说法。点绿色时间句可以记进小本本；每一句话都可以质疑，但质疑必须拿出证物。",
         "user"
       ) +
       '<div class="interrogate-grid">' +
@@ -2113,13 +2288,12 @@
       '</small></strong><span>已问询</span><button type="button" class="history-link" data-action="open-history">' +
       icon("file") +
       "完整记录</button></div></header>" +
-      '<div class="exchange-head"><span class="mini-label">当前对话</span><span class="exchange-hint">最近一轮问答</span></div>' +
+      '<div class="exchange-head"><span class="mini-label">当前对话</span><span class="exchange-hint">绿色时间句可点进小本本</span></div>' +
       '<div class="dialogue-log exchange-stage" id="dialogue-log" tabindex="0" aria-label="' +
       esc(suspect.name) +
       ' 的问询记录">' +
       renderDialogueLog(c, cs, suspect) +
       "</div>" +
-      claimTray +
       '<div class="topic-section"><div class="topic-head"><span class="mini-label">可以追问的话题</span><span class="mini-count">' +
       asked +
       " / " +
@@ -2131,7 +2305,7 @@
       icon("fingerprint") +
       " 出示证物</button><span class=\"ask-note\">把证物直接放到" +
       esc(suspect.name) +
-      "面前，看看哪一句证言会先松动。</span></div>" +
+      "面前，或对任何一句证言提出质疑。</span></div>" +
       "</section>" +
       "</div>"
     );
@@ -2399,43 +2573,34 @@
         );
       })
       .join("");
-    var truthList = gate.core
+    var truthList = gate.exposed
       .map(function (challenge) {
         var claim = getClaim(c, challenge.claimId);
         if (!claim) return "";
-        var heard = cs.claimsHeard.indexOf(claim.id) !== -1;
-        var exposed = cs.challenges.indexOf(challenge.id) !== -1;
-        if (exposed) {
-          return (
-            '<span class="truth-chip is-exposed">' +
-            icon("check") +
-            " 已戳穿：" +
-            esc(claim.time) +
-            " · " +
-            esc(claim.text) +
-            "</span>"
-          );
-        }
-        if (heard) {
-          return (
-            '<button type="button" class="truth-chip is-pending" data-action="open-challenge" data-claim="' +
-            claim.id +
-            '">' +
-            icon("scales") +
-            " 待质疑：" +
-            esc(claim.time) +
-            " · " +
-            esc(claim.text) +
-            "</button>"
-          );
-        }
         return (
-          '<button type="button" class="truth-chip is-locked" data-action="switch-tab" data-tab="suspects">' +
-          icon("lock") +
-          " 还没听到的那句关键证言——先去问询</button>"
+          '<span class="truth-chip is-exposed">' +
+          icon("check") +
+          " 已戳穿：" +
+          esc(claim.time) +
+          " · " +
+          esc(claim.text) +
+          "</span>"
         );
       })
       .join("");
+    if (gate.unexposed.length > 0) {
+      truthList +=
+        '<button type="button" class="truth-chip is-locked" data-action="switch-tab" data-tab="suspects">' +
+        icon("lock") +
+        " 还有 " +
+        gate.unexposed.length +
+        " 句关键证言没有被戳穿——回问询室，凭证据质疑</button>";
+    } else if (gate.core.length > 0) {
+      truthList +=
+        '<span class="truth-chip is-summary">' +
+        icon("check") +
+        " 所有关键证言都已戳穿</span>";
+    }
     var culpritOptions = c.suspects
       .map(function (suspect) {
         var selected = cs.verdict.culprit === suspect.id;
@@ -2459,11 +2624,9 @@
       })
       .join("");
     var selectedSuspect = cs.verdict.culprit ? getSuspect(c, cs.verdict.culprit) : null;
-    var canSubmit = gate.ready && Boolean(selectedSuspect);
+    var canSubmit = Boolean(selectedSuspect);
     var submitLabel = selectedSuspect
-      ? gate.ready
-        ? "正式指认 · " + selectedSuspect.name
-        : "还有疑点没有解决"
+      ? "正式指认 · " + selectedSuspect.name
       : "先选一个你确信的人";
     var chainNote = gate.ready
       ? '<div class="chain-status is-ready"><span>' +
@@ -2481,8 +2644,8 @@
     return (
       renderTabHead(
         "指认真凶 · ACCUSATION",
-        "现在，你确信是谁？",
-        "把证据和真话都摆到桌上，再写下那个名字。选择错误并不会让案子结束——但会有人为你的判断掉眼泪。",
+        "你确信是谁？",
+        "随时都可以指认。线索没查全就开口，可能会被当成太过自信；线索齐了再指错，真相就在眼前却会被质问。",
         "scales"
       ) +
       '<div class="deduction-layout">' +
@@ -2538,8 +2701,10 @@
       "</button>" +
       '<p class="draft-note">' +
       (gate.ready
-        ? "指认错误时，被冤枉的人会当场哭诉，真凶会站在一旁露出笑意；评级也会随之下降。"
-        : "只有关键线索找齐、所有关键谎言都被戳穿，才能写下最终指认。") +
+        ? "证据和真话都齐了。指认正确，林渡会赞你有理有据；指认错误，被冤枉的人和围观者会质问你“真相就在眼前”。"
+        : "你现在就可以指认，但还缺 " +
+          gate.remainingCount +
+          " 项条件。猜对了，林渡会惊讶地说你竟然成功猜对；猜错了，会被指责太过自信、乱指认，并扣侦探分数。") +
       "</p>" +
       '<button type="button" class="text-link" data-action="open-hint">' +
       icon("bulb") +
@@ -2776,8 +2941,9 @@
       var text = line.trim();
       if (!text) return;
       if (/^（[\s\S]*）$/.test(text)) log.push({ kind: "note", text: text });
-      else log.push({ kind: "suspect", text: text });
+      else log.push({ kind: "suspect", text: text, uid: nextLineUid() });
     } else if (line && typeof line === "object" && line.kind) {
+      if (line.kind === "suspect" && !line.uid) line.uid = nextLineUid();
       log.push(line);
     }
   }
@@ -2949,7 +3115,11 @@
       (foundEvidence / totalEvidence) * 16 +
       (foundHotspots / totalHotspots) * 12 +
       (askedTopics / totalTopics) * 14;
-    score -= cs.wrongSubmits * 8 + cs.hintsUsed * 3 + (cs.wrongAccusations || 0) * 12;
+    score -=
+      cs.wrongSubmits * 8 +
+      cs.hintsUsed * 3 +
+      (cs.wrongAccusations || 0) * 12 +
+      (cs.prematureAccusations || 0) * 8;
     score = Math.round(clamp(score, 0, 100));
     var grade = score >= 94 ? "S" : score >= 84 ? "A" : score >= 70 ? "B" : "C";
     return {
@@ -2966,6 +3136,7 @@
         keyTotal: keyList.length,
         wrongSubmits: cs.wrongSubmits,
         wrongAccusations: cs.wrongAccusations || 0,
+        prematureAccusations: cs.prematureAccusations || 0,
         hintsUsed: cs.hintsUsed
       }
     };
@@ -3115,9 +3286,21 @@
     playSound("solve");
   }
 
-  function openGoodEnding(c, cs) {
+  function openGoodEnding(c, cs, complete) {
     var ending = c.solution.ending || {};
-    var lines = (ending.good || []).slice();
+    var lines = (ending.good || []).map(function (line) {
+      return { speaker: line.speaker, text: line.text };
+    });
+    var praise = complete ? ending.praiseComplete : ending.praiseIncomplete;
+    if (praise) {
+      var lastLinIndex = -1;
+      lines.forEach(function (line, index) {
+        if (line.speaker === "lin") lastLinIndex = index;
+      });
+      var praiseLine = { speaker: "lin", text: praise };
+      if (lastLinIndex !== -1) lines.splice(lastLinIndex + 1, 0, praiseLine);
+      else lines.push(praiseLine);
+    }
     openModal({
       type: "ending",
       endingKind: "good",
@@ -3134,7 +3317,7 @@
     });
   }
 
-  function openBadEnding(c, cs, wrongId) {
+  function openBadEnding(c, cs, wrongId, complete) {
     var bad = (c.solution.ending && c.solution.ending.bad) || null;
     var wrong = getSuspect(c, wrongId);
     var culprit = getSuspect(c, c.solution.culprit);
@@ -3149,6 +3332,13 @@
       speaker: "narrator",
       text: bad.middle.replace(/\{wrong\}/g, wrong.name)
     });
+    if (complete) {
+      lines.push({ speaker: "wrong", text: bad.completeWrongLine });
+      lines.push({ speaker: "crowd", text: bad.completeCrowdLine });
+    } else {
+      lines.push({ speaker: "wrong", text: bad.prematureWrongLine });
+      lines.push({ speaker: "crowd", text: bad.prematureCrowdLine });
+    }
     (bad.culpritGloat || []).forEach(function (text) {
       lines.push({ speaker: "culprit", text: text });
     });
@@ -3178,10 +3368,7 @@
     var cs = getCaseSave(state.caseId, true);
     if (!c || !cs || cs.solved) return;
     var gate = getAccusationGate(c, cs);
-    if (!gate.ready) {
-      showToast("关键线索还没找齐，或者还有关键谎言没有戳穿。", "info");
-      return;
-    }
+    var complete = gate.ready;
     var chosen = cs.verdict.culprit;
     if (!chosen) {
       showToast("先选一个你确信的人。", "info");
@@ -3198,14 +3385,15 @@
       persist();
       renderApp();
       window.scrollTo(0, 0);
-      openGoodEnding(c, cs);
+      openGoodEnding(c, cs, complete);
       playSound("solve");
     } else {
       cs.wrongAccusations = (cs.wrongAccusations || 0) + 1;
+      if (!complete) cs.prematureAccusations = (cs.prematureAccusations || 0) + 1;
       persist();
       renderApp({ keepScroll: true });
       playSound("error");
-      openBadEnding(c, cs, chosen);
+      openBadEnding(c, cs, chosen, complete);
     }
   }
 
@@ -3352,7 +3540,7 @@
     var claim = getClaim(c, claimId);
     if (!claim) return;
     if (cs.timeline.indexOf(claimId) !== -1) {
-      switchTab("notebook");
+      showToast("这条时间证言已经记在小本本上了。", "info");
       return;
     }
     if (cs.claimsHeard.indexOf(claimId) === -1) {
@@ -3360,38 +3548,44 @@
       return;
     }
     cs.timeline.push(claimId);
+    var historyEl = $(".history-log");
+    var historyScroll = historyEl ? historyEl.scrollTop : 0;
     persist();
     renderApp({ keepScroll: true });
-    showToast("已记入小本本：" + claim.time + " · " + claim.text, "clue");
+    if (state.modal) {
+      renderModal();
+      var nextHistory = $(".history-log");
+      if (nextHistory) nextHistory.scrollTop = historyScroll;
+    }
+    showToast("已记入小本本 · " + claim.time, "clue");
     playSound("clue");
   }
 
-  function submitChallenge(c, cs, claimId, evidenceId) {
+  function submitChallenge(c, cs, suspectId, lineUid, evidenceId) {
     if (!state.modal || state.modal.type !== "challenge") return;
-    var claim = getClaim(c, claimId);
-    var challenge = getClaimChallenge(c, claimId);
+    var suspect = getSuspect(c, suspectId);
+    var entry = getSuspectLogEntry(cs, suspectId, lineUid);
     var ev = getEvidence(c, evidenceId);
-    if (!claim || !challenge || !ev) return;
-    if (cs.challenges.indexOf(challenge.id) !== -1) {
-      closeModal(true);
-      renderApp({ keepScroll: true });
-      return;
-    }
-    if (cs.claimsHeard.indexOf(claimId) === -1) {
-      state.modal.error = "你还没有听到这句证言，无从质疑。";
-      renderModal();
-      window.requestAnimationFrame(focusModalFirst);
-      return;
-    }
+    if (!suspect || !entry || !ev) return;
     if (cs.evidence.indexOf(evidenceId) === -1) {
-      state.modal.error = "这件证物还没有收入证物夹。";
-      renderModal();
-      window.requestAnimationFrame(focusModalFirst);
+      state.modal.feedback = null;
+      showToast("这件证物还没有收入证物夹。", "info");
       return;
     }
-    if (challenge.acceptEvidence.indexOf(evidenceId) === -1) {
-      state.modal.error =
-        "这件证物还不足以推翻这句话。对方只是笑了笑：“这能说明什么？”";
+    var lineState = getLineChallengeState(c, cs, entry.text);
+    var challenge = null;
+    (c.challenges || []).forEach(function (item) {
+      if (
+        !challenge &&
+        lineState.unresolved.indexOf(item.id) !== -1 &&
+        item.acceptEvidence.indexOf(evidenceId) !== -1
+      ) {
+        challenge = item;
+      }
+    });
+    if (!challenge) {
+      /* 真话、或者证据对不上：质疑无效。嫌疑人不改口，林渡出来挡回去。 */
+      state.modal.feedback = { evidenceId: evidenceId };
       renderModal();
       window.requestAnimationFrame(focusModalFirst);
       playSound("error");
@@ -3399,7 +3593,6 @@
     }
     cs.challenges.push(challenge.id);
     rememberClaims(cs, challenge.unlockClaims);
-    var suspect = getSuspect(c, claim.suspectId);
     ensureSuspectLog(c, cs, suspect);
     var log = cs.logs[suspect.id];
     log.push({ kind: "action" });
@@ -3423,7 +3616,7 @@
       showToast("质疑成功，新证物已收入证物夹：" + (unlocked ? unlocked.title : ""), "clue");
       playSound("clue");
     } else {
-      showToast("质疑成功：对方说出了藏在后面的真话。", "clue");
+      showToast("质疑成功：对方终于改口了。", "clue");
       playSound("clue");
     }
   }
@@ -3444,7 +3637,7 @@
           text:
             "关键线索已经齐了，但还有 " +
             gate.unexposed.length +
-            " 句关键证言没有解释。去问询室，看看谁的时间线不对劲，点那句证言旁边的“质疑”，用对得上的证物反驳它。"
+            " 句关键证言没有解释。去问询室，对每一句你觉得不对的证言点“质疑”，用证物反驳。不是每一句都是谎话，但真正的谎话只有对得上的证据能戳穿。"
         });
       } else {
         list.push({ title: "证据与真话都齐了", text: c.hints.ready });
@@ -3803,10 +3996,9 @@
   }
 
   function renderChallengeModal(c, cs, modal) {
-    var claim = getClaim(c, modal.claimId);
-    var challenge = getClaimChallenge(c, modal.claimId);
-    if (!claim || !challenge) return "";
-    var suspect = getSuspect(c, claim.suspectId);
+    var suspect = getSuspect(c, modal.suspectId);
+    var entry = getSuspectLogEntry(cs, modal.suspectId, modal.lineUid);
+    if (!suspect || !entry) return "";
     var available = c.evidence.filter(function (ev) {
       return cs.evidence.indexOf(ev.id) !== -1;
     });
@@ -3837,29 +4029,61 @@
         );
       })
       .join("");
+    var feedbackHtml = "";
+    if (modal.feedback) {
+      var usedEvidence = getEvidence(c, modal.feedback.evidenceId);
+      var mockLines = suspect.mockLines || ["“这能说明什么？”"];
+      feedbackHtml =
+        '<div class="challenge-feedback"><div class="challenge-feedback-head"><span class="mini-label">质疑无效</span><p>' +
+        (usedEvidence
+          ? "“" + esc(usedEvidence.title) + "”并没有推翻这句话。"
+          : "这句话没有被撼动。") +
+        "</p></div>" +
+        mockLines
+          .map(function (line) {
+            return (
+              '<div class="challenge-quote is-suspect"><span class="challenge-quote-avatar"><img src="' +
+              esc(suspect.avatar) +
+              '" alt=""></span><div><strong>' +
+              esc(suspect.name) +
+              "</strong><p>" +
+              esc(line) +
+              "</p></div></div>"
+            );
+          })
+          .join("") +
+        LIN_CHALLENGE_DEFENSE.map(function (line) {
+          return (
+            '<div class="challenge-quote is-lin"><span class="challenge-quote-avatar"><img src="assets/portraits/lin-du.svg" alt=""></span><div><strong>林渡</strong><p>' +
+            esc(line) +
+            "</p></div></div>"
+          );
+        }).join("") +
+        '<p class="challenge-feedback-hint">' +
+        icon("info") +
+        " 换一件证物再试，或者收起记录，回去再找找。</p></div>";
+    }
     return modalShell(
-      '<div class="modal-head"><span class="eyebrow"><i class="eyebrow-dot"></i>提出质疑</span><h2>“' +
-        esc(claim.text) +
-        '”</h2><p>' +
-        esc(suspect ? suspect.name + "：" : "") +
-        "「" +
-        esc(claim.time) +
-        "」" +
-        (modal.error
-          ? '</p><div class="challenge-error">' +
-            icon("alert") +
-            " " +
-            esc(modal.error) +
-            "</div>"
-          : "</p>") +
-        "</div>" +
+      '<div class="modal-head"><span class="eyebrow"><i class="eyebrow-dot"></i>提出质疑</span><h2>你凭什么质疑这句话？</h2><p>' +
+        esc(suspect.name) +
+        "说：</p><blockquote class=\"challenge-statement\">" +
+        esc(entry.text) +
+        "</blockquote></div>" +
+        feedbackHtml +
+        (feedbackHtml
+          ? '<div class="challenge-pick-label"><span class="mini-label">换一件证物再试</span><span class="mini-count">已收集 ' +
+            available.length +
+            " 件</span></div>"
+          : '<div class="challenge-pick-label"><span class="mini-label">拿出证物</span><span class="mini-count">已收集 ' +
+            available.length +
+            " 件</span></div>") +
         (items
           ? '<div class="picker-grid">' + items + "</div>"
           : '<div class="empty-state dark">证物夹还是空的，先去现场找找能推翻这句话的东西。</div>') +
         '<div class="modal-foot"><span class="modal-footnote">' +
         icon("info") +
-        " 质疑错了不会有惩罚，但只有对得上的那件证物，才能让他改口。</span></div>",
-      { tone: "dark", size: "modal-picker", label: "质疑 " + (suspect ? suspect.name : "") + " 的证言" }
+        " 每一句证言都可以质疑。证据对不上，对方不会改口；真正的谎话，只有对得上的证据能戳穿。</span></div>",
+      { tone: "dark", size: "modal-picker", label: "质疑 " + suspect.name + " 的这句话" }
     );
   }
 
@@ -3976,6 +4200,13 @@
         value:
           stats.wrongAccusations != null ? stats.wrongAccusations : cs.wrongAccusations || 0,
         label: "误判次数"
+      },
+      {
+        value:
+          stats.prematureAccusations != null
+            ? stats.prematureAccusations
+            : cs.prematureAccusations || 0,
+        label: "冒进指认"
       },
       { value: stats.hintsUsed != null ? stats.hintsUsed : cs.hintsUsed, label: "使用提示" }
     ];
@@ -4160,6 +4391,9 @@
       return wrong
         ? { name: wrong.name, role: wrong.role, avatar: wrong.avatar }
         : { name: "被指认的人", role: "", avatar: null };
+    }
+    if (speaker === "crowd") {
+      return { name: "围观群众", role: "", avatar: null };
     }
     return storySpeakerInfo(speaker);
   }
@@ -4532,19 +4766,50 @@
         break;
       }
       case "open-challenge": {
-        var challengeClaimId = target.getAttribute("data-claim");
-        if (getClaimChallenge(c, challengeClaimId)) {
-          openModal({ type: "challenge", claimId: challengeClaimId, error: "" });
+        var challengeSuspect = getSuspect(c, target.getAttribute("data-suspect"));
+        var challengeLine = target.getAttribute("data-line");
+        if (challengeSuspect && challengeLine) {
+          openModal({
+            type: "challenge",
+            suspectId: challengeSuspect.id,
+            lineUid: challengeLine
+          });
           playSound("click");
         }
         break;
       }
       case "submit-challenge": {
         if (state.modal && state.modal.type === "challenge") {
-          submitChallenge(c, cs, state.modal.claimId, target.getAttribute("data-id"));
+          submitChallenge(
+            c,
+            cs,
+            state.modal.suspectId,
+            state.modal.lineUid,
+            target.getAttribute("data-id")
+          );
         }
         break;
       }
+      case "toggle-notebook":
+        state.notebookOpen = true;
+        renderApp({ keepScroll: true });
+        playSound("click");
+        break;
+      case "close-notebook":
+        state.notebookOpen = false;
+        renderApp({ keepScroll: true });
+        playSound("click");
+        break;
+      case "notebook-zoom-in":
+        state.notebookZoom = Math.min(1.4, Math.round((state.notebookZoom + 0.1) * 10) / 10);
+        renderApp({ keepScroll: true });
+        playSound("click");
+        break;
+      case "notebook-zoom-out":
+        state.notebookZoom = Math.max(0.8, Math.round((state.notebookZoom - 0.1) * 10) / 10);
+        renderApp({ keepScroll: true });
+        playSound("click");
+        break;
       case "open-evidence-detail": {
         var evidence = getEvidence(c, target.getAttribute("data-id"));
         if (evidence) {
@@ -4617,6 +4882,12 @@
 
   function handleKeydown(event) {
     if (!state.modal) {
+      if (state.notebookOpen && event.key === "Escape") {
+        event.preventDefault();
+        state.notebookOpen = false;
+        renderApp({ keepScroll: true });
+        return;
+      }
       if (
         state.view === "play" &&
         (event.key === "Enter" || event.key === " ") &&

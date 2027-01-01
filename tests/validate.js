@@ -82,6 +82,9 @@ cases.forEach((c) => {
     if (!claim.time || !claim.text || !Number.isFinite(claim.minutes)) {
       fail(cid, `时间证言 ${claim.id} 字段不完整`);
     }
+    if (!Array.isArray(claim.highlights) || claim.highlights.length === 0) {
+      fail(cid, `时间证言 ${claim.id} 缺少绿色高亮短语`);
+    }
     if (!suspectIds.has(claim.suspectId)) {
       fail(cid, `时间证言 ${claim.id} 引用了未知嫌疑人 ${claim.suspectId}`);
     }
@@ -147,6 +150,9 @@ cases.forEach((c) => {
     if (!s.name || !s.role || !s.avatar || !s.intro || !s.intro.length) {
       fail(cid, `嫌疑人 ${s.id} 信息不完整`);
     }
+    if (!Array.isArray(s.mockLines) || s.mockLines.length === 0) {
+      fail(cid, `嫌疑人 ${s.id} 缺少质疑失败时的嘲讽台词`);
+    }
     if (!assetExists(s.avatar)) fail(cid, `嫌疑人 ${s.id} 的立绘文件不存在: ${s.avatar}`);
     s.topics.forEach((t) => {
       const key = `${s.id}:${t.id}`;
@@ -189,6 +195,22 @@ cases.forEach((c) => {
     });
     if (!s.defaultReaction || !s.defaultReaction.length) fail(cid, `嫌疑人 ${s.id} 缺少通用反应`);
   });
+  const dialogueBySuspect = {};
+  c.suspects.forEach((s) => {
+    const lines = [];
+    s.topics.forEach((t) => lines.push(...(t.lines || [])));
+    Object.values(s.reactions || {}).forEach((r) => lines.push(...(r.lines || [])));
+    (c.challenges || []).forEach((challenge) => {
+      const claim = (c.timeClaims || []).find((item) => item.id === challenge.claimId);
+      if (claim && claim.suspectId === s.id) lines.push(...(challenge.truthLines || []));
+    });
+    dialogueBySuspect[s.id] = lines.join("\n");
+  });
+  (c.timeClaims || []).forEach((claim) => {
+    const corpus = dialogueBySuspect[claim.suspectId] || "";
+    const matched = (claim.highlights || []).some((phrase) => corpus.includes(phrase));
+    if (!matched) fail(cid, `时间证言 ${claim.id} 的高亮短语没有出现在该嫌疑人的任何对话里`);
+  });
 
   const solution = c.solution || {};
   if (!suspectIds.has(solution.culprit)) fail(cid, "真凶 ID 不存在");
@@ -227,6 +249,18 @@ cases.forEach((c) => {
     !solution.ending.bad.culpritGloat.length
   ) {
     fail(cid, "缺少误判演出 ending.bad");
+  }
+  if (
+    !solution.ending ||
+    !solution.ending.praiseComplete ||
+    !solution.ending.praiseIncomplete ||
+    !solution.ending.bad ||
+    !solution.ending.bad.prematureWrongLine ||
+    !solution.ending.bad.prematureCrowdLine ||
+    !solution.ending.bad.completeWrongLine ||
+    !solution.ending.bad.completeCrowdLine
+  ) {
+    fail(cid, "缺少完整的四种指认反馈台词");
   }
   if (!Array.isArray(solution.comic) || solution.comic.length !== 4) {
     fail(cid, "案件还原漫画应为 4 格");

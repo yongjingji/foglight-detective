@@ -223,7 +223,7 @@ class CDP {
 const saveReadHelper = `
   const readSave = () => {
     try {
-      return JSON.parse(localStorage.getItem("foglight_files_save_v2")) || { cases: {} };
+      return JSON.parse(localStorage.getItem("foglight_files_save_v3")) || { cases: {} };
     } catch {
       return { cases: {} };
     }
@@ -369,27 +369,44 @@ async function runInterrogationWalkthrough(cdp, caseId) {
         }
         if (!any) break;
       }
-      async function recordClaimsForSuspect(id) {
+      async function openHistory(id) {
         await click(q(".suspect-card[data-suspect='" + id + "']"), 12);
-        for (let inner = 0; inner < 20; inner += 1) {
-          const record = q(".claim-btn[data-action='record-claim']");
+        await click(q(".history-link[data-action='open-history']"), 28);
+        if (!q(".history-log")) throw new Error("History modal did not open for " + id);
+        await sleep(25);
+      }
+      function findSuspectBubbleByText(text) {
+        return qa(".history-log .msg-suspect").find((node) => {
+          const bubble = node.querySelector(".bubble");
+          return bubble && (bubble.textContent || "").indexOf(text) !== -1;
+        });
+      }
+      async function recordClaimsForSuspect(id) {
+        await openHistory(id);
+        for (let inner = 0; inner < 40; inner += 1) {
+          const record = q(".history-log .time-link[data-action='record-claim']");
           if (!record) break;
-          await click(record, 14);
+          await click(record, 16);
         }
+        if (q(".modal")) await click(q(".modal .modal-close"), 20);
       }
       let challengeErrorChecked = false;
       let challengesSolved = 0;
       for (const challenge of c.challenges || []) {
         const claim = c.timeClaims.find((item) => item.id === challenge.claimId);
         if (!claim) throw new Error("Challenge claim missing: " + challenge.id);
-        await click(q(".suspect-card[data-suspect='" + claim.suspectId + "']"), 12);
-        const challengeButton = q(
-          ".claim-challenge[data-action='open-challenge'][data-claim='" + challenge.claimId + "']"
-        );
-        if (!challengeButton) {
-          throw new Error("Challenge button missing for " + challenge.id + " (claim " + challenge.claimId + ")");
+        const suspect = c.suspects.find((item) => item.id === claim.suspectId);
+        await openHistory(claim.suspectId);
+        const highlight = (claim.highlights || []).find((phrase) => findSuspectBubbleByText(phrase));
+        const bubble = highlight ? findSuspectBubbleByText(highlight) : null;
+        if (!bubble) {
+          throw new Error("No history line found for challenge " + challenge.id + " using claim highlights");
         }
-        await click(challengeButton, 30);
+        const challengeButton = bubble.querySelector(".challenge-link");
+        if (!challengeButton) {
+          throw new Error("Challenge button missing in line for " + challenge.id);
+        }
+        await click(challengeButton, 35);
         if (!q(".modal .picker-item")) {
           throw new Error("Challenge picker did not open for " + challenge.id);
         }
@@ -398,9 +415,14 @@ async function runInterrogationWalkthrough(cdp, caseId) {
             (item) => !challenge.acceptEvidence.includes(item.getAttribute("data-id"))
           );
           if (wrongItem) {
-            await click(wrongItem, 40);
-            if (!q(".modal .challenge-error")) {
-              throw new Error("Wrong challenge evidence should show an inline error");
+            await click(wrongItem, 45);
+            const feedback = q(".modal .challenge-feedback");
+            if (
+              !feedback ||
+              (feedback.textContent || "").indexOf(suspect.name) === -1 ||
+              (feedback.textContent || "").indexOf("林渡") === -1
+            ) {
+              throw new Error("Invalid challenge should show the suspect's mock and Lin Du's defense");
             }
             challengeErrorChecked = true;
           }
@@ -413,9 +435,39 @@ async function runInterrogationWalkthrough(cdp, caseId) {
             "Challenge evidence not found in picker for " + challenge.id + ": " + challenge.acceptEvidence[0]
           );
         }
-        await click(rightItem, 70);
+        await click(rightItem, 80);
         if (q(".modal")) throw new Error("Challenge modal should close after a correct challenge");
         challengesSolved += 1;
+      }
+      /* 对一句真话提出质疑：应当质疑无效，嫌疑人嘲讽，林渡护着侦探。 */
+      let trueStatementTested = false;
+      const truthfulClaim = (c.timeClaims || []).find(
+        (claim) => !(c.challenges || []).some((challenge) => challenge.claimId === claim.id)
+      );
+      if (truthfulClaim) {
+        const truthfulSuspect = c.suspects.find((item) => item.id === truthfulClaim.suspectId);
+        await openHistory(truthfulClaim.suspectId);
+        const trueHighlight = (truthfulClaim.highlights || []).find((phrase) =>
+          findSuspectBubbleByText(phrase)
+        );
+        const trueBubble = trueHighlight ? findSuspectBubbleByText(trueHighlight) : null;
+        if (trueBubble) {
+          const before = readSave().cases[caseId].challenges.length;
+          await click(trueBubble.querySelector(".challenge-link"), 35);
+          await click(q(".modal .picker-item"), 45);
+          const feedback = q(".modal .challenge-feedback");
+          const after = readSave().cases[caseId].challenges.length;
+          if (
+            !feedback ||
+            (feedback.textContent || "").indexOf(truthfulSuspect.name) === -1 ||
+            (feedback.textContent || "").indexOf("林渡") === -1 ||
+            after !== before
+          ) {
+            throw new Error("Challenging a true statement should fail with mock + Lin defense and no progress");
+          }
+          if (q(".modal")) await click(q(".modal .modal-close"), 20);
+          trueStatementTested = true;
+        }
       }
       for (const suspect of c.suspects) {
         await recordClaimsForSuspect(suspect.id);
@@ -443,6 +495,7 @@ async function runInterrogationWalkthrough(cdp, caseId) {
         challengesSolved,
         expectedChallenges: (c.challenges || []).length,
         challengeErrorChecked,
+        trueStatementTested,
         recordedClaims: (cs.timeline || []).length,
         heardClaims: (cs.claimsHeard || []).length,
         expectedClaims: (c.timeClaims || []).length
@@ -687,23 +740,31 @@ async function main() {
       "document.querySelector('.paper-actions [data-action=\"close-modal\"]').click(); true"
     );
     await sleep(120);
+    await openTab(cdp, "deduction");
+    results.case1EarlyAccusation = await cdp.evaluate(`(async () => {
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const q = (selector) => document.querySelector(selector);
+      const beforeBtn = q(".draft-card .btn-block");
+      const beforeDisabled = beforeBtn ? beforeBtn.disabled : null;
+      q(".suspect-option").click();
+      await sleep(80);
+      const afterBtn = q(".draft-card .btn-block");
+      return {
+        beforeDisabled,
+        afterDisabled: afterBtn ? afterBtn.disabled : null,
+        label: afterBtn ? afterBtn.innerText : "",
+        warning: q(".draft-note")?.innerText || "",
+        lockedChips: document.querySelectorAll(".truth-chip.is-locked").length,
+        pendingChips: document.querySelectorAll(".truth-chip.is-pending").length
+      };
+    })()`);
+    await cdp.screenshot("04b-case1-accusation-early.png");
+    await openTab(cdp, "scene");
     await cdp.screenshot("04-case1-scene-search.png");
     results.case1Hotspots = await runHotspotWalkthrough(cdp, "clocktower");
     await sleep(300);
     await clearToasts(cdp);
     await cdp.screenshot("04-case1-scene-all-found.png");
-    await openTab(cdp, "deduction");
-    results.case1AccusationLocked = await cdp.evaluate(`(() => {
-      const btn = document.querySelector(".draft-card .btn-block");
-      return {
-        buttonDisabled: btn ? btn.disabled : null,
-        label: document.querySelector(".tab-head h1")?.textContent || "",
-        pendingChips: document.querySelectorAll(".truth-chip.is-pending").length,
-        lockedChips: document.querySelectorAll(".truth-chip.is-locked").length,
-        questionCards: document.querySelectorAll(".question-card").length
-      };
-    })()`);
-    await cdp.screenshot("04b-case1-accusation-locked.png");
     results.case1Interrogation = await runInterrogationWalkthrough(cdp, "clocktower");
     await sleep(1100);
     await clearToasts(cdp);
@@ -721,9 +782,37 @@ async function main() {
       await sleep(60);
       return info;
     })()`);
+    await cdp.evaluate("document.querySelector('.suspect-card[data-suspect=\"shen\"]').click(); true");
+    await sleep(100);
+    await cdp.evaluate("document.querySelector('.history-link[data-action=\"open-history\"]').click(); true");
+    await sleep(100);
+    results.case1ChallengeFeedback = await cdp.evaluate(`(async () => {
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const q = (selector) => document.querySelector(selector);
+      const saveBefore = JSON.parse(localStorage.getItem("foglight_files_save_v3"));
+      const before = saveBefore.cases.clocktower.challenges.length;
+      q(".history-log .msg-suspect .challenge-link").click();
+      await sleep(80);
+      q(".modal .picker-item").click();
+      await sleep(100);
+      const feedback = q(".challenge-feedback");
+      const text = feedback ? feedback.innerText : "";
+      const saveAfter = JSON.parse(localStorage.getItem("foglight_files_save_v3"));
+      return {
+        open: !!feedback,
+        text,
+        hasSuspect: text.includes("小钟"),
+        hasLin: text.includes("林渡"),
+        challengesBefore: before,
+        challengesAfter: saveAfter.cases.clocktower.challenges.length
+      };
+    })()`);
+    await cdp.screenshot("05d-case1-challenge-feedback.png");
+    await cdp.evaluate("document.querySelector('.modal .modal-close').click(); true");
+    await sleep(80);
     await openTab(cdp, "notebook");
     results.case1Notebook = await cdp.evaluate(`(() => {
-      const save = JSON.parse(localStorage.getItem("foglight_files_save_v2"));
+      const save = JSON.parse(localStorage.getItem("foglight_files_save_v3"));
       const cs = save.cases.clocktower;
       const c = window.FOGLIGHT_CASE_MAP.clocktower;
       const entries = Array.from(document.querySelectorAll(".notebook-entry"));
@@ -743,6 +832,24 @@ async function main() {
       };
     })()`);
     await cdp.screenshot("05b-case1-notebook.png");
+    await cdp.evaluate("document.querySelector('.notebook-fab').click(); true");
+    await sleep(100);
+    results.case1FloatNotebook = await cdp.evaluate(
+      "({ open: !!document.querySelector('.floating-notebook'), entries: document.querySelectorAll('.floating-notebook .float-nb-entry').length, zoom: document.querySelector('.float-nb-zoom')?.textContent || '', zoomVar: getComputedStyle(document.querySelector('.floating-notebook')).getPropertyValue('--nb-zoom').trim(), fabVisible: !!document.querySelector('.notebook-fab'), horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 1 })"
+    );
+    await cdp.screenshot("05c-case1-floating-notebook.png");
+    await cdp.evaluate("document.querySelector('[data-action=\"notebook-zoom-in\"]').click(); true");
+    await sleep(80);
+    results.case1FloatZoomIn = await cdp.evaluate(
+      "({ zoom: document.querySelector('.float-nb-zoom')?.textContent || '', open: !!document.querySelector('.floating-notebook') })"
+    );
+    await cdp.evaluate("document.querySelector('[data-action=\"notebook-zoom-out\"]').click(); true");
+    await sleep(80);
+    await cdp.evaluate("document.querySelector('[data-action=\"close-notebook\"]').click(); true");
+    await sleep(80);
+    results.case1FloatClosed = await cdp.evaluate(
+      "({ open: !!document.querySelector('.floating-notebook'), fabVisible: !!document.querySelector('.notebook-fab') })"
+    );
     await openTab(cdp, "evidence");
     results.case1EvidenceTab = await cdp.evaluate(
       "({ foundCards: document.querySelectorAll('.ev-card:not(.is-locked)').length, total: window.FOGLIGHT_CASE_MAP.clocktower.evidence.length })"
@@ -781,7 +888,7 @@ async function main() {
     await cdp.screenshot("08a-case1-bad-ending.png");
     results.case1BadEnding = await playCutscene(cdp);
     results.case1AfterBad = await cdp.evaluate(`(() => {
-      const save = JSON.parse(localStorage.getItem("foglight_files_save_v2"));
+      const save = JSON.parse(localStorage.getItem("foglight_files_save_v3"));
       return {
         modalClosed: !document.querySelector(".story-layer") && !document.querySelector(".modal"),
         wrongAccusations: save.cases.clocktower.wrongAccusations,
@@ -831,6 +938,36 @@ async function main() {
       "document.querySelector('.paper-actions [data-action=\"close-modal\"]').click(); true"
     );
     await sleep(120);
+    await openTab(cdp, "deduction");
+    const earlyWrong = await cdp.evaluate(
+      "(() => { const c = window.FOGLIGHT_CASE_MAP.gallery; return c.suspects.find((s) => s.id !== c.solution.culprit).id; })()"
+    );
+    results.case2EarlyButton = await cdp.evaluate(
+      "(() => { const btn = document.querySelector('.draft-card .btn-block'); return { beforeDisabled: btn ? btn.disabled : null }; })()"
+    );
+    await cdp.evaluate(
+      "document.querySelector(\".suspect-option[data-value='" + earlyWrong + "']\").click(); true"
+    );
+    await sleep(100);
+    results.case2EarlyButton.afterDisabled = await cdp.evaluate(
+      "document.querySelector('.draft-card .btn-block')?.disabled"
+    );
+    await cdp.evaluate("document.querySelector('[data-action=\"submit-accusation\"]').click(); true");
+    await sleep(1900);
+    results.case2EarlyStart = await cdp.evaluate(
+      "({ label: document.querySelector('.story-layer')?.getAttribute('aria-label') || '', speaker: document.querySelector('.story-speaker strong')?.textContent || '', text: document.querySelector('.story-text')?.textContent || '' })"
+    );
+    await cdp.screenshot("11a-case2-early-bad-ending.png");
+    results.case2EarlyBadEnding = await playCutscene(cdp);
+    results.case2EarlyBadState = await cdp.evaluate(`(() => {
+      const save = JSON.parse(localStorage.getItem("foglight_files_save_v3"));
+      return {
+        wrongAccusations: save.cases.gallery.wrongAccusations,
+        prematureAccusations: save.cases.gallery.prematureAccusations,
+        solved: save.cases.gallery.solved,
+        modalClosed: !document.querySelector(".story-layer") && !document.querySelector(".modal")
+      };
+    })()`);
     await cdp.evaluate(
       "document.querySelectorAll('.reveal').forEach((el) => el.classList.add('is-visible')); true"
     );
@@ -845,7 +982,7 @@ async function main() {
     await cdp.screenshot("11-case2-suspects.png");
     await openTab(cdp, "notebook");
     results.case2Notebook = await cdp.evaluate(`(() => {
-      const save = JSON.parse(localStorage.getItem("foglight_files_save_v2"));
+      const save = JSON.parse(localStorage.getItem("foglight_files_save_v3"));
       const cs = save.cases.gallery;
       const c = window.FOGLIGHT_CASE_MAP.gallery;
       const entries = Array.from(document.querySelectorAll(".notebook-entry"));
@@ -908,7 +1045,7 @@ async function main() {
     );
     await sleep(1300);
     results.homeSolved = await cdp.evaluate(`(() => {
-      const save = JSON.parse(localStorage.getItem("foglight_files_save_v2"));
+      const save = JSON.parse(localStorage.getItem("foglight_files_save_v3"));
       const profile = save.profile || { solved: {} };
       const reputation = Object.values(profile.solved).reduce((sum, item) => sum + (item.reputation || 0), 0);
       return {
@@ -936,7 +1073,7 @@ async function main() {
 
     /* ------------------- Rank perk: free first hint --------------------- */
     await cdp.evaluate(`(() => {
-      const key = "foglight_files_save_v2";
+      const key = "foglight_files_save_v3";
       const save = JSON.parse(localStorage.getItem(key));
       const cs = save.cases.gallery;
       cs.evidence = [];
@@ -979,7 +1116,7 @@ async function main() {
     await cdp.evaluate("document.querySelector('.icon-btn[data-action=\"open-hint\"]').click(); true");
     await sleep(180);
     results.freeHint = await cdp.evaluate(`(() => {
-      const save = JSON.parse(localStorage.getItem("foglight_files_save_v2"));
+      const save = JSON.parse(localStorage.getItem("foglight_files_save_v3"));
       const cs = save.cases.gallery;
       return {
         open: !!document.querySelector(".modal .hint-card"),
@@ -1003,7 +1140,7 @@ async function main() {
     );
     await sleep(200);
     results.resetSolvedCase = await cdp.evaluate(`(() => {
-      const save = JSON.parse(localStorage.getItem("foglight_files_save_v2"));
+      const save = JSON.parse(localStorage.getItem("foglight_files_save_v3"));
       const profile = save.profile || { solved: {} };
       const reputation = Object.values(profile.solved).reduce((sum, item) => sum + (item.reputation || 0), 0);
       return {
@@ -1014,6 +1151,31 @@ async function main() {
         modalClosed: !document.querySelector(".modal")
       };
     })()`);
+
+    /* -------- 未调查就指认，但猜对了：林渡惊讶地夸“竟然成功猜对” -------- */
+    await openTab(cdp, "deduction");
+    await cdp.evaluate(
+      "document.querySelector(\".suspect-option[data-value='" + case2Culprit + "']\").click(); true"
+    );
+    await sleep(100);
+    results.earlyCorrectButton = await cdp.evaluate(
+      "({ disabled: document.querySelector('.draft-card .btn-block')?.disabled })"
+    );
+    await cdp.evaluate("document.querySelector('[data-action=\"submit-accusation\"]').click(); true");
+    await sleep(1900);
+    results.earlyCorrectStart = await cdp.evaluate(
+      "({ label: document.querySelector('.story-layer')?.getAttribute('aria-label') || '', speaker: document.querySelector('.story-speaker strong')?.textContent || '', text: document.querySelector('.story-text')?.textContent || '' })"
+    );
+    await cdp.screenshot("15d-case2-early-correct-ending.png");
+    results.earlyCorrectEnding = await playCutscene(cdp);
+    results.earlyCorrectReport = await readReport(cdp);
+    await sleep(200);
+    if (await cdp.evaluate("!!document.querySelector('.report-actions [data-action=\"close-modal\"]')")) {
+      await cdp.evaluate(
+        "document.querySelector('.report-actions [data-action=\"close-modal\"]').click(); true"
+      );
+      await sleep(80);
+    }
 
     /* ------------------------- Mobile spot checks ------------------------ */
     await cdp.evaluate("localStorage.clear(); location.hash = '#/'; true");
@@ -1082,8 +1244,23 @@ async function main() {
     await clearToasts(cdp);
     await cdp.screenshot("20-mobile-suspects.png");
     results.mobileSuspects = await cdp.evaluate(
-      "({ activeTab: document.querySelector('.mobile-nav-item.is-active')?.getAttribute('data-tab'), bubbles: document.querySelectorAll('.dialogue-log .bubble').length, horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 1 })"
+      "({ activeTab: document.querySelector('.mobile-nav-item.is-active')?.getAttribute('data-tab'), bubbles: document.querySelectorAll('.dialogue-log .bubble').length, timeLinks: document.querySelectorAll('.dialogue-log .time-link[data-action=\"record-claim\"]').length, challengeButtons: document.querySelectorAll('.dialogue-log .challenge-link').length, horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 1 })"
     );
+    results.mobileInlineRecord = await cdp.evaluate(`(async () => {
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const q = (selector) => document.querySelector(selector);
+      const link = q(".dialogue-log .time-link[data-action='record-claim']");
+      if (!link) return { clicked: false };
+      link.click();
+      await sleep(150);
+      const save = JSON.parse(localStorage.getItem("foglight_files_save_v3"));
+      return {
+        clicked: true,
+        timeline: (save.cases.clocktower.timeline || []).length,
+        recordedSpans: document.querySelectorAll(".dialogue-log .time-link.is-recorded").length
+      };
+    })()`);
+    await sleep(100);
     await cdp.evaluate(
       "document.querySelector('.ask-actions [data-action=\"open-evidence-picker\"]').click(); true"
     );
@@ -1107,17 +1284,48 @@ async function main() {
     );
     await sleep(180);
     results.mobileNotebook = await cdp.evaluate(
-      "({ activeTab: document.querySelector('.mobile-nav-item.is-active')?.getAttribute('data-tab'), empty: !!document.querySelector('.notebook-empty'), entries: document.querySelectorAll('.notebook-entry').length, heardUnrecorded: (() => { const save = JSON.parse(localStorage.getItem('foglight_files_save_v2')); const cs = save.cases.clocktower; return (cs.claimsHeard || []).filter((id) => !(cs.timeline || []).includes(id)).length; })(), horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 1 })"
+      "({ activeTab: document.querySelector('.mobile-nav-item.is-active')?.getAttribute('data-tab'), empty: !!document.querySelector('.notebook-empty'), entries: document.querySelectorAll('.notebook-entry').length, heardUnrecorded: (() => { const save = JSON.parse(localStorage.getItem('foglight_files_save_v3')); const cs = save.cases.clocktower; return (cs.claimsHeard || []).filter((id) => !(cs.timeline || []).includes(id)).length; })(), horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 1 })"
     );
     await cdp.screenshot("22b-mobile-notebook.png");
+    await cdp.evaluate("document.querySelector('.notebook-fab').click(); true");
+    await sleep(100);
+    results.mobileFloatNotebook = await cdp.evaluate(
+      "({ open: !!document.querySelector('.floating-notebook'), entries: document.querySelectorAll('.floating-notebook .float-nb-entry').length, zoom: document.querySelector('.float-nb-zoom')?.textContent || '', horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 1 })"
+    );
+    await cdp.screenshot("22c-mobile-floating-notebook.png");
+    await cdp.evaluate("document.querySelector('[data-action=\"notebook-zoom-in\"]').click(); true");
+    await sleep(80);
+    results.mobileFloatZoom = await cdp.evaluate(
+      "({ zoom: document.querySelector('.float-nb-zoom')?.textContent || '', open: !!document.querySelector('.floating-notebook') })"
+    );
+    await cdp.evaluate("document.querySelector('[data-action=\"close-notebook\"]').click(); true");
+    await sleep(80);
+    results.mobileFloatClosed = await cdp.evaluate(
+      "({ open: !!document.querySelector('.floating-notebook'), fabVisible: !!document.querySelector('.notebook-fab') })"
+    );
     await cdp.evaluate(
       "document.querySelector('.mobile-nav-item[data-tab=\"deduction\"]').click(); true"
     );
     await sleep(180);
+    results.mobileDeduction = await cdp.evaluate(`(async () => {
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const q = (selector) => document.querySelector(selector);
+      const before = q(".draft-card .btn-block")?.disabled;
+      q(".suspect-option").click();
+      await sleep(90);
+      return {
+        activeTab: q(".mobile-nav-item.is-active")?.getAttribute("data-tab"),
+        questionCards: document.querySelectorAll(".question-card").length,
+        chainCards: document.querySelectorAll(".chain-card").length,
+        truthChips: document.querySelectorAll(".truth-chip").length,
+        lockedChips: document.querySelectorAll(".truth-chip.is-locked").length,
+        beforeSelectDisabled: before,
+        afterSelectDisabled: q(".draft-card .btn-block")?.disabled,
+        warning: q(".draft-note")?.innerText || "",
+        horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 1
+      };
+    })()`);
     await cdp.screenshot("23-mobile-deduction.png");
-    results.mobileDeduction = await cdp.evaluate(
-      "({ activeTab: document.querySelector('.mobile-nav-item.is-active')?.getAttribute('data-tab'), questionCards: document.querySelectorAll('.question-card').length, chainCards: document.querySelectorAll('.chain-card').length, truthChips: document.querySelectorAll('.truth-chip').length, submitDisabled: document.querySelector('.draft-card .btn-block')?.disabled, horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 1 })"
-    );
 
     /* -------------------- Hints, reset and sound toggle ------------------- */
     await cdp.evaluate(
@@ -1125,7 +1333,7 @@ async function main() {
     );
     await sleep(150);
     results.mobileHint = await cdp.evaluate(`(() => {
-      const save = JSON.parse(localStorage.getItem("foglight_files_save_v2"));
+      const save = JSON.parse(localStorage.getItem("foglight_files_save_v3"));
       return {
         open: !!document.querySelector(".modal .hint-card"),
         hintsUsed: save.cases.clocktower.hintsUsed,
@@ -1151,7 +1359,7 @@ async function main() {
     );
     await sleep(80);
     results.resetCancelKeepsProgress = await cdp.evaluate(`(() => {
-      const save = JSON.parse(localStorage.getItem("foglight_files_save_v2"));
+      const save = JSON.parse(localStorage.getItem("foglight_files_save_v3"));
       return {
         modalClosed: !document.querySelector(".modal"),
         evidence: save.cases.clocktower.evidence.length
@@ -1166,7 +1374,7 @@ async function main() {
     );
     await sleep(150);
     results.mobileReset = await cdp.evaluate(`(() => {
-      const save = JSON.parse(localStorage.getItem("foglight_files_save_v2"));
+      const save = JSON.parse(localStorage.getItem("foglight_files_save_v3"));
       const cs = save.cases.clocktower;
       return {
         modalClosed: !document.querySelector(".modal"),
@@ -1179,21 +1387,21 @@ async function main() {
       };
     })()`);
     results.soundBefore = await cdp.evaluate(
-      "JSON.parse(localStorage.getItem('foglight_files_save_v2')).settings.sound"
+      "JSON.parse(localStorage.getItem('foglight_files_save_v3')).settings.sound"
     );
     await cdp.evaluate(
       "document.querySelector('.icon-btn[data-action=\"toggle-sound\"]').click(); true"
     );
     await sleep(120);
     results.soundAfterOn = await cdp.evaluate(
-      "JSON.parse(localStorage.getItem('foglight_files_save_v2')).settings.sound"
+      "JSON.parse(localStorage.getItem('foglight_files_save_v3')).settings.sound"
     );
     await cdp.evaluate(
       "document.querySelector('.icon-btn[data-action=\"toggle-sound\"]').click(); true"
     );
     await sleep(120);
     results.soundAfterOff = await cdp.evaluate(
-      "JSON.parse(localStorage.getItem('foglight_files_save_v2')).settings.sound"
+      "JSON.parse(localStorage.getItem('foglight_files_save_v3')).settings.sound"
     );
 
     results.pageErrors = cdp.errors;
@@ -1217,22 +1425,40 @@ async function main() {
     check(results.case1StoryAdvance?.before === "01 / 12" && results.case1StoryAdvance?.after === "02 / 12" && results.case1StoryAdvance?.speaker === "林渡", "story should advance from line 1 to line 2 (Lin Du)");
     check(results.case1Hotspots?.clicked === 14 || results.case1Hotspots?.clicked === results.case1Hotspots?.total, "case 1 hotspots not all clicked");
     check((results.case1Hotspots?.missMessage || "").includes("应该还有些我们没注意到的线索"), "missed scene search should hint that more clues remain");
-    check(results.case1AccusationLocked?.buttonDisabled === true && results.case1AccusationLocked?.pendingChips === 0 && results.case1AccusationLocked?.lockedChips === results.case1Interrogation?.expectedChallenges && results.case1AccusationLocked?.questionCards === 1, "accusation should stay locked before evidence and lies are resolved");
+    check(
+      results.case1EarlyAccusation?.beforeDisabled === true &&
+        results.case1EarlyAccusation?.afterDisabled === false &&
+        results.case1EarlyAccusation?.lockedChips === 1 &&
+        (results.case1EarlyAccusation?.warning || "").includes("你现在就可以指认"),
+      "accusation should be available as soon as a suspect is selected, even before clues are found"
+    );
     check(results.case1Interrogation?.missingPresentation?.length === 0, "case 1 has evidence not presented to every suspect");
     check(results.case1Interrogation?.topics === results.case1Interrogation?.expectedTopics, "case 1 topics not all asked");
-    check(results.case1Interrogation?.challengesSolved === results.case1Interrogation?.expectedChallenges && results.case1Interrogation?.challengeErrorChecked === true, "case 1 lies should be challengeable and solved through the picker");
+    check(results.case1Interrogation?.challengesSolved === results.case1Interrogation?.expectedChallenges && results.case1Interrogation?.challengeErrorChecked === true && results.case1Interrogation?.trueStatementTested === true, "case 1 lies should be challengeable, wrong/true challenges should fail with mock + Lin, and only the right evidence should break a lie");
     check(results.case1Interrogation?.recordedClaims === 9 && results.case1Interrogation?.heardClaims === 9 && results.case1Interrogation?.expectedClaims === 9, "case 1 time claims should all be heard and recorded");
     check((results.case1History?.label || "").startsWith("问询完整记录 · ") && results.case1History?.bubbles > 0, "history modal should list the full interrogation record");
+    check(
+      results.case1ChallengeFeedback?.open === true &&
+        results.case1ChallengeFeedback?.hasSuspect === true &&
+        results.case1ChallengeFeedback?.hasLin === true &&
+        results.case1ChallengeFeedback?.challengesBefore === results.case1ChallengeFeedback?.challengesAfter,
+      "challenging a true statement with evidence should be rejected with a suspect mock and Lin Du's defense"
+    );
     check(results.case1Notebook?.entries === 9 && results.case1Notebook?.busted === 2 && results.case1Notebook?.ordered === true && results.case1Notebook?.empty === false && results.case1Notebook?.heardUnrecorded === 0 && results.case1Notebook?.horizontalOverflow === false, "notebook should show a complete, time-sorted timeline with busted lies");
+    check(results.case1FloatNotebook?.open === true && results.case1FloatNotebook?.entries === 9 && results.case1FloatNotebook?.zoom === "100%" && results.case1FloatNotebook?.fabVisible === false && results.case1FloatNotebook?.horizontalOverflow === false, "floating notebook should overlay the page with the recorded timeline");
+    check(results.case1FloatZoomIn?.zoom === "110%" && results.case1FloatZoomIn?.open === true, "floating notebook should zoom in");
+    check(results.case1FloatClosed?.open === false && results.case1FloatClosed?.fabVisible === true, "floating notebook should close back to its floating button");
     check(results.case1EvidenceTab?.foundCards === 19, "case 1 evidence tab should show 19 found cards");
-    check(results.case1AccusationReady?.buttonDisabled === true && results.case1AccusationReady?.exposedChips === 2 && results.case1AccusationReady?.lockedChips === 0, "case 1 accusation should be ready but require a suspect selection");
+    check(results.case1AccusationReady?.buttonDisabled === false && results.case1AccusationReady?.exposedChips === 2 && results.case1AccusationReady?.lockedChips === 0, "case 1 accusation button should be enabled when a suspect is selected");
     check(results.case1BadEndingStart?.label === "误判剧情", "wrong accusation should open the bad-ending cutscene");
     check(results.case1BadEnding?.endingClosed === true && results.case1BadEnding?.reportOpen === false, "bad ending should close back to the accusation tab without a report");
-    check((results.case1BadEnding?.joinedText || "").includes("不是我") && (results.case1BadEnding?.joinedText || "").includes("钟小满") && (results.case1BadEnding?.joinedText || "").includes("陆老板"), "bad ending should show the wrongly accused crying and the real culprit gloating");
+    check((results.case1BadEnding?.joinedText || "").includes("不是我") && (results.case1BadEnding?.joinedText || "").includes("小钟") && (results.case1BadEnding?.joinedText || "").includes("陆老板"), "bad ending should show the wrongly accused crying and the real culprit gloating");
+    check((results.case1BadEnding?.joinedText || "").includes("真相就在眼前，你还没有找到凶手") && (results.case1BadEnding?.joinedText || "").includes("围观群众"), "complete-investigation wrong accusation should be told that the truth is right in front of them");
     check(results.case1AfterBad?.wrongAccusations === 1 && results.case1AfterBad?.solved === false && results.case1AfterBad?.modalClosed === true, "bad accusation should be recorded without solving the case");
     check(results.case1GoodEndingStart?.label === "结案剧情", "correct accusation should open the good-ending cutscene");
     check(results.case1Confession?.speaker === "陆老板" && (results.case1Confession?.text || "").includes("钟心是我换的"), "good ending should show the culprit's face and full confession");
     check(results.case1GoodEnding?.reportOpen === true && (results.case1GoodEnding?.joinedText || "").includes("钟心是我换的") && (results.case1GoodEnding?.joinedText || "").includes("林渡"), "good ending should contain the culprit confession and Lin Du taking them away before the report");
+    check((results.case1GoodEnding?.joinedText || "").includes("干得漂亮"), "complete-investigation correct accusation should earn Lin Du's '干得漂亮'");
     check(results.case1Report?.stamp === "已结案", "case 1 report stamp missing");
     check(results.case1Report?.grade === "A", "case 1 with one wrong accusation should be rated A");
     check(results.case1Report?.hasEpilogue, "case 1 report epilogue missing");
@@ -1240,25 +1466,36 @@ async function main() {
     check((results.case1Report?.rewardText || "").includes("旧案读者") && (results.case1Report?.rewardText || "").includes("钟楼夜话"), "case 1 report should show reputation, title and seal rewards");
     check(results.briefing?.label === "案情简报", "briefing should open after skipping the case 1 story");
     check(results.case2Story?.open === true && results.case2Briefing?.label === "案情简报", "case 2 story should open first and then lead to the briefing");
+    check(results.case2EarlyButton?.beforeDisabled === true && results.case2EarlyButton?.afterDisabled === false, "case 2 accusation should be selectable right after entering the case");
+    check(results.case2EarlyStart?.label === "误判剧情", "early wrong accusation should open the bad-ending cutscene");
+    check(results.case2EarlyBadEnding?.endingClosed === true && results.case2EarlyBadEnding?.reportOpen === false, "early bad ending should close without producing a report");
+    check(
+      (results.case2EarlyBadEnding?.joinedText || "").includes("太自信") &&
+        (results.case2EarlyBadEnding?.joinedText || "").includes("乱指认凶手") &&
+        (results.case2EarlyBadEnding?.joinedText || "").includes("围观群众"),
+      "early wrong accusation should be criticised for overconfidence and random accusation"
+    );
+    check(results.case2EarlyBadState?.wrongAccusations === 1 && results.case2EarlyBadState?.prematureAccusations === 1 && results.case2EarlyBadState?.solved === false && results.case2EarlyBadState?.modalClosed === true, "early wrong accusation should add a score penalty and not solve the case");
     check(results.case2Hotspots?.clicked === results.case2Hotspots?.total, "case 2 hotspots not all clicked");
     check((results.case2Hotspots?.missMessage || "").includes("应该还有些我们没注意到的线索"), "case 2 missed scene search should hint that more clues remain");
     check(results.case2Interrogation?.missingPresentation?.length === 0, "case 2 has evidence not presented to every suspect");
     check(results.case2Interrogation?.topics === results.case2Interrogation?.expectedTopics, "case 2 topics not all asked");
-    check(results.case2Interrogation?.challengesSolved === results.case2Interrogation?.expectedChallenges && results.case2Interrogation?.challengeErrorChecked === true, "case 2 lies should be challengeable and solved through the picker");
+    check(results.case2Interrogation?.challengesSolved === results.case2Interrogation?.expectedChallenges && results.case2Interrogation?.challengeErrorChecked === true && results.case2Interrogation?.trueStatementTested === true, "case 2 lies should be challengeable, wrong/true challenges should fail with mock + Lin, and only the right evidence should break a lie");
     check(results.case2Interrogation?.recordedClaims === 7 && results.case2Interrogation?.heardClaims === 7 && results.case2Interrogation?.expectedClaims === 7, "case 2 time claims should all be heard and recorded");
     check(results.case2Notebook?.entries === 7 && results.case2Notebook?.busted === 3 && results.case2Notebook?.ordered === true && results.case2Notebook?.heardUnrecorded === 0, "case 2 notebook should show its complete sorted timeline");
     check(results.case2EvidenceTab?.foundCards === 15, "case 2 evidence tab should show 15 found cards");
-    check(results.case2AccusationReady?.buttonDisabled === true && results.case2AccusationReady?.exposedChips === 3 && results.case2AccusationReady?.lockedChips === 0, "case 2 accusation should require selecting a suspect");
+    check(results.case2AccusationReady?.buttonDisabled === false && results.case2AccusationReady?.exposedChips === 3 && results.case2AccusationReady?.lockedChips === 0, "case 2 accusation button should be enabled when a suspect is selected");
     check(results.case2GoodEndingStart?.label === "结案剧情", "case 2 correct accusation should open the good-ending cutscene");
     check(results.case2GoodEnding?.reportOpen === true && (results.case2GoodEnding?.joinedText || "").includes("真画在车库") && (results.case2GoodEnding?.joinedText || "").includes("林渡"), "case 2 good ending should contain confession and Lin Du");
+    check((results.case2GoodEnding?.joinedText || "").includes("干得漂亮"), "case 2 complete correct accusation should earn Lin Du's '干得漂亮'");
     check(results.case2Report?.stamp === "已结案", "case 2 report stamp missing");
-    check(results.case2Report?.grade === "S", "case 2 clean solve should be rated S");
+    check(results.case2Report?.grade === "B", "case 2 after one premature wrong accusation should be rated B");
     check(results.case2Report?.hasComic === true && results.case2Report?.comicPanels === 4, "case 2 report should include the 4-panel truth comic");
     check((results.case2Report?.rewardText || "").includes("雾港新锐侦探") && (results.case2Report?.rewardText || "").includes("林渡的协查"), "case 2 report should show the new title and free-hint perk");
     check(results.homeNavigation?.home === true && results.homeNavigation?.hash === "#/" && results.homeNavigation?.solvedCards === 2, "solved-tab home link should navigate back to the home page");
     check(results.homeSolved?.solvedCards === 2, "home should show 2 solved cards");
-    check((results.homeSolved?.savedSolved || []).join(",") === "A,S", "case ratings should be remembered as A and S");
-    check(results.homeSolved?.reputation === 260, "one A and one S case should grant 260 reputation");
+    check((results.homeSolved?.savedSolved || []).join(",") === "A,B", "case ratings should be remembered as A and B");
+    check(results.homeSolved?.reputation === 220, "an A case and a B case with an early wrong accusation should grant 220 reputation");
     check(results.homeSolved?.solvedEntries === 2, "profile should record both solved cases");
     check((results.homeSolved?.profileRank || "").includes("雾港新锐侦探"), "profile should rank up to 雾港新锐侦探");
     check(results.homeSolved?.earnedSeals === 2 && results.homeSolved?.emptySeals === 0, "profile should show both earned seals");
@@ -1268,6 +1505,16 @@ async function main() {
     check(results.freeHint?.open === true && results.freeHint?.hintsUsed === 0 && results.freeHint?.freeHintUsed === true && (results.freeHint?.note || "").includes("不扣评级"), "rank perk should make the first hint in a fresh case free");
     check((results.resetSolvedDialogText || "").includes("名望") && (results.resetSolvedDialogText || "").includes("案卷印章"), "reset dialog should warn that reputation and seals roll back");
     check(JSON.stringify(results.resetSolvedCase?.solvedKeys) === '["clocktower"]' && results.resetSolvedCase?.reputation === 120 && results.resetSolvedCase?.evidence === 0 && results.resetSolvedCase?.solved === false && results.resetSolvedCase?.modalClosed === true, "resetting a solved case should remove its profile entry and roll reputation back");
+    check(results.earlyCorrectButton?.disabled === false, "accusation should be clickable immediately after a reset");
+    check(results.earlyCorrectStart?.label === "结案剧情", "correct accusation without investigation should still open the good-ending cutscene");
+    check(
+      (results.earlyCorrectEnding?.joinedText || "").includes("竟然成功猜对") &&
+        (results.earlyCorrectEnding?.joinedText || "").includes("林渡") &&
+        (results.earlyCorrectEnding?.joinedText || "").includes("真画在车库") &&
+        !(results.earlyCorrectEnding?.joinedText || "").includes("干得漂亮"),
+      "a lucky guess should be praised by Lin Du with '竟然成功猜对', not '干得漂亮'"
+    );
+    check(results.earlyCorrectReport?.stamp === "已结案" && results.earlyCorrectReport?.grade === "C", "an uninformed correct guess should solve the case with a low C rating");
     check(results.mobileHome?.width === 390, "mobile viewport should be 390 CSS px");
     check(results.mobileHome?.horizontalOverflow === false, "mobile home has horizontal overflow");
     check(results.mobileHome?.navVisible === false, "mobile desktop nav should be hidden");
@@ -1278,13 +1525,27 @@ async function main() {
     check(results.mobileSceneSearch?.visibleHotspotMarkers === 0 && (results.mobileSceneSearch?.status || "").length > 0, "mobile scene should hide unfound clue markers and show a search hint");
     check(results.mobileSuspects?.activeTab === "suspects", "mobile suspects tab should be active");
     check(results.mobileSuspects?.bubbles > 0, "mobile suspect dialogue should render bubbles");
+    check(results.mobileSuspects?.timeLinks >= 1 && results.mobileSuspects?.challengeButtons >= 1, "mobile interrogation should render green time links and a challenge control on suspect lines");
     check(results.mobileSuspects?.horizontalOverflow === false, "mobile suspects has horizontal overflow");
+    check(results.mobileInlineRecord?.clicked === true && results.mobileInlineRecord?.timeline === 1 && results.mobileInlineRecord?.recordedSpans >= 1, "clicking a green time phrase should record it directly without a popup");
     check(results.mobileEvidence?.horizontalOverflow === false, "mobile evidence has horizontal overflow");
-    check(results.mobileNotebook?.activeTab === "notebook" && results.mobileNotebook?.empty === true && results.mobileNotebook?.entries === 0 && results.mobileNotebook?.heardUnrecorded >= 1 && results.mobileNotebook?.horizontalOverflow === false, "mobile notebook should show an empty timeline with heard-but-unrecorded claims remaining");
-    check(results.mobilePicker?.modalLabel === "向钟小满出示证物", "mobile evidence picker should open for the active suspect");
+    check(results.mobileNotebook?.activeTab === "notebook" && results.mobileNotebook?.empty === false && results.mobileNotebook?.entries === 1 && results.mobileNotebook?.heardUnrecorded >= 1 && results.mobileNotebook?.horizontalOverflow === false, "mobile notebook should show the directly recorded claim and remaining unheard claims");
+    check(results.mobileFloatNotebook?.open === true && results.mobileFloatNotebook?.entries === 1 && results.mobileFloatNotebook?.zoom === "100%" && results.mobileFloatNotebook?.horizontalOverflow === false, "mobile floating notebook should overlay the page with its recorded timeline");
+    check(results.mobileFloatZoom?.zoom === "110%" && results.mobileFloatZoom?.open === true, "mobile floating notebook should zoom in");
+    check(results.mobileFloatClosed?.open === false && results.mobileFloatClosed?.fabVisible === true, "mobile floating notebook should close back to its floating button");
+    check(results.mobilePicker?.modalLabel === "向小钟出示证物", "mobile evidence picker should open for the active suspect");
     check(results.mobilePicker?.items >= 1, "mobile evidence picker should list collected evidence");
     check(results.mobileDeduction?.activeTab === "deduction", "mobile deduction tab should be active");
-    check(results.mobileDeduction?.questionCards === 1 && results.mobileDeduction?.chainCards === 2 && results.mobileDeduction?.truthChips >= 2 && results.mobileDeduction?.submitDisabled === true, "mobile accusation should show one suspect question, two chains and a locked submit button");
+    check(
+      results.mobileDeduction?.questionCards === 1 &&
+        results.mobileDeduction?.chainCards === 2 &&
+        results.mobileDeduction?.truthChips === 1 &&
+        results.mobileDeduction?.lockedChips === 1 &&
+        results.mobileDeduction?.beforeSelectDisabled === true &&
+        results.mobileDeduction?.afterSelectDisabled === false &&
+        (results.mobileDeduction?.warning || "").includes("你现在就可以指认"),
+      "mobile accusation should allow selecting and accusing immediately, while still showing pending clues as a generic (not per-line) hint"
+    );
     check(results.mobileDeduction?.horizontalOverflow === false, "mobile deduction has horizontal overflow");
     check(results.mobileHint?.open === true, "hint modal should open");
     check(results.mobileHint?.hintsUsed === 1, "hint usage should be persisted");
