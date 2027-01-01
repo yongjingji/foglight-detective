@@ -9298,6 +9298,41 @@ button.truth-chip {
   line-height: 1.65;
 }
 
+.report-eggs {
+  margin: 22px 0 8px;
+  padding: 16px 18px;
+  border: 1px dashed rgba(40, 55, 48, 0.28);
+  border-radius: 10px;
+  background: rgba(245, 236, 219, 0.55);
+}
+
+.report-eggs > .mini-label {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.report-egg + .report-egg {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(40, 55, 48, 0.14);
+}
+
+.report-egg strong {
+  display: block;
+  margin-bottom: 4px;
+  color: #25322c;
+  font-family: var(--serif);
+  font-size: 16px;
+}
+
+.report-egg p {
+  margin: 0;
+  color: #46524a;
+  font-size: 12px;
+  line-height: 1.75;
+  white-space: pre-line;
+}
+
 .story-layer.is-ending .story-dialogue {
   border-color: rgba(228, 160, 74, 0.32);
 }

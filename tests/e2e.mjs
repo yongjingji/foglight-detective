@@ -580,7 +580,8 @@ async function readReport(cdp) {
       rewardChips: Array.from(report.querySelectorAll(".reward-chip")).map((el) => el.innerText).join(" | "),
       hasComic: !!report.querySelector(".report-comic"),
       comicPanels: report.querySelectorAll(".comic-panel").length,
-      comicCaptions: Array.from(report.querySelectorAll(".comic-panel figcaption p")).map((el) => el.textContent).join(" ")
+      comicCaptions: Array.from(report.querySelectorAll(".comic-panel figcaption p")).map((el) => el.textContent).join(" "),
+      eggs: Array.from(report.querySelectorAll(".report-egg")).map((el) => el.innerText).join(" | ")
     };
   })()`);
 }
@@ -698,7 +699,7 @@ async function main() {
     await cdp.screenshot("01-home-fresh.png", true);
     await cdp.screenshot("02-home-hero.png");
     results.homeFresh = await cdp.evaluate(
-      "({ title: document.title, cases: document.querySelectorAll('.case-card').length, h1: document.querySelector('.hero h1')?.innerText, primaryHref: document.querySelector('.hero-actions .btn-primary')?.getAttribute('href') || '', profileExists: !!document.querySelector('#profile .profile-card'), profileRank: document.querySelector('.profile-id h3')?.innerText || '', fame: document.querySelector('.fame-top strong')?.innerText || '', emptySeals: document.querySelectorAll('.seal-badge.is-empty').length, lockedIncoming: document.querySelectorAll('.incoming-card.is-locked').length, incomingCount: document.querySelectorAll('.incoming-card').length })"
+      "({ title: document.title, cases: document.querySelectorAll('.case-card').length, caseTotal: window.FOGLIGHT_CASES.length, incomingTotal: (window.FOGLIGHT_INCOMING || []).length, h1: document.querySelector('.hero h1')?.innerText, primaryHref: document.querySelector('.hero-actions .btn-primary')?.getAttribute('href') || '', profileExists: !!document.querySelector('#profile .profile-card'), profileRank: document.querySelector('.profile-id h3')?.innerText || '', fame: document.querySelector('.fame-top strong')?.innerText || '', emptySeals: document.querySelectorAll('.seal-badge.is-empty').length, lockedIncoming: document.querySelectorAll('.incoming-card.is-locked').length, incomingCount: document.querySelectorAll('.incoming-card').length })"
     );
 
     /* ------------------------------ Case 1 ------------------------------ */
@@ -1058,6 +1059,11 @@ async function main() {
         emptySeals: document.querySelectorAll(".seal-badge.is-empty").length,
         incomingUnlocked: document.querySelectorAll(".incoming-card.is-unlocked").length,
         incomingLocked: document.querySelectorAll(".incoming-card.is-locked").length,
+        caseTotal: window.FOGLIGHT_CASES.length,
+        incomingTotal: (window.FOGLIGHT_INCOMING || []).length,
+        expectedIncomingUnlocked: (window.FOGLIGHT_INCOMING || []).filter(
+          (item) => item.unlockReputation <= reputation
+        ).length,
         profileFriend: document.querySelector(".profile-friend p")?.innerText || "",
         firstCaseReward: save.cases.clocktower.reward || null,
         secondCaseReward: save.cases.gallery.reward || null
@@ -1416,12 +1422,12 @@ async function main() {
     const check = (condition, message) => {
       if (!condition) failures.push(message);
     };
-    check(results.homeFresh?.cases === 2, "home should render 2 case cards");
+    check(results.homeFresh?.cases === results.homeFresh?.caseTotal, "home should render one card per playable case");
     check(results.homeFresh?.profileExists === true, "home should render the detective profile section");
     check(results.homeFresh?.profileRank?.includes("无名档案员"), "fresh profile should start as 无名档案员");
     check(results.homeFresh?.fame === "0", "fresh profile should start with 0 reputation");
-    check(results.homeFresh?.emptySeals === 2, "fresh profile should show 2 locked seals");
-    check(results.homeFresh?.incomingCount === 3 && results.homeFresh?.lockedIncoming === 3, "fresh profile should show 3 locked incoming previews");
+    check(results.homeFresh?.emptySeals === results.homeFresh?.caseTotal, "fresh profile should show one locked seal per case");
+    check(results.homeFresh?.incomingCount === results.homeFresh?.incomingTotal && results.homeFresh?.lockedIncoming === results.homeFresh?.incomingTotal, "fresh profile should show all incoming previews locked");
     check(results.navigation?.hash === "#/case/clocktower" && results.navigation?.storyOpen === true, "real click on the top start button should navigate and open the opening story");
     check(results.case1StoryAdvance?.before === "01 / 12" && results.case1StoryAdvance?.after === "02 / 12" && results.case1StoryAdvance?.speaker === "林渡", "story should advance from line 1 to line 2 (Lin Du)");
     check(results.case1Hotspots?.clicked === 14 || results.case1Hotspots?.clicked === results.case1Hotspots?.total, "case 1 hotspots not all clicked");
@@ -1463,6 +1469,7 @@ async function main() {
     check(results.case1Report?.grade === "A", "case 1 with one wrong accusation should be rated A");
     check(results.case1Report?.hasEpilogue, "case 1 report epilogue missing");
     check(results.case1Report?.hasComic === true && results.case1Report?.comicPanels === 4, "case 1 report should include the 4-panel truth comic");
+    check((results.case1Report?.eggs || "").includes("守钟人的残局"), "case 1 all-evidence easter egg should unlock in the report");
     check((results.case1Report?.rewardText || "").includes("旧案读者") && (results.case1Report?.rewardText || "").includes("钟楼夜话"), "case 1 report should show reputation, title and seal rewards");
     check(results.briefing?.label === "案情简报", "briefing should open after skipping the case 1 story");
     check(results.case2Story?.open === true && results.case2Briefing?.label === "案情简报", "case 2 story should open first and then lead to the briefing");
@@ -1498,8 +1505,8 @@ async function main() {
     check(results.homeSolved?.reputation === 220, "an A case and a B case with an early wrong accusation should grant 220 reputation");
     check(results.homeSolved?.solvedEntries === 2, "profile should record both solved cases");
     check((results.homeSolved?.profileRank || "").includes("雾港新锐侦探"), "profile should rank up to 雾港新锐侦探");
-    check(results.homeSolved?.earnedSeals === 2 && results.homeSolved?.emptySeals === 0, "profile should show both earned seals");
-    check(results.homeSolved?.incomingUnlocked === 2 && results.homeSolved?.incomingLocked === 1, "profile should unlock the first two incoming previews");
+    check(results.homeSolved?.earnedSeals === 2 && results.homeSolved?.emptySeals === results.homeSolved?.caseTotal - 2, "profile should show earned seals and leave the other cases unsolved");
+    check(results.homeSolved?.incomingUnlocked === results.homeSolved?.expectedIncomingUnlocked && results.homeSolved?.incomingLocked === results.homeSolved?.incomingTotal - results.homeSolved?.expectedIncomingUnlocked, "profile should unlock previews according to reputation");
     check((results.homeSolved?.profileFriend || "").includes("门禁卡"), "profile should show Lin Du's latest note from case 2");
     check(results.freeHintEntry?.hash === "#/case/gallery" && results.freeHintEntry?.tab === "scene" && results.freeHintEntry?.modalOpen === false && results.freeHintEntry?.storyOpen === false, "clicking a case cover should navigate directly when story and briefing were already seen");
     check(results.freeHint?.open === true && results.freeHint?.hintsUsed === 0 && results.freeHint?.freeHintUsed === true, "rank perk should make the first hint in a fresh case free");

@@ -2463,6 +2463,29 @@
     return option.short;
   }
 
+  function getUnlockedEasterEggs(c, cs) {
+    if (!cs.solved) return [];
+    return (c.easterEggs || []).filter(function (egg) {
+      switch (egg.trigger) {
+        case "allEvidence":
+          return c.evidence.length > 0 && cs.evidence.length >= c.evidence.length;
+        case "allKeyEvidence":
+          return missingKeyEvidence(c, cs).length === 0;
+        case "allChallenges":
+          return (c.challenges || []).length > 0 && cs.challenges.length >= c.challenges.length;
+        case "sRank":
+          return Boolean(cs.rating && cs.rating.grade === "S");
+        case "wrongAccusation":
+          return (cs.wrongAccusations || 0) > 0;
+        case "prematureAccusation":
+          return (cs.prematureAccusations || 0) > 0;
+        case "solve":
+        default:
+          return true;
+      }
+    });
+  }
+
   function getAccusationGate(c, cs) {
     var keyList = keyEvidenceList(c);
     var missingKeys = keyList.filter(function (ev) {
@@ -4208,6 +4231,22 @@
           .join("") +
         "</div></section>"
       : "";
+    var unlockedEggs = getUnlockedEasterEggs(c, cs);
+    var eggHtml = unlockedEggs.length
+      ? '<section class="report-eggs"><span class="mini-label ink">档案室彩蛋</span>' +
+        unlockedEggs
+          .map(function (egg) {
+            return (
+              '<article class="report-egg"><strong>' +
+              esc(egg.title) +
+              "</strong><p>" +
+              esc(egg.text) +
+              "</p></article>"
+            );
+          })
+          .join("") +
+        "</section>"
+      : "";
     return modalShell(
       '<article class="report">' +
         '<header class="report-head"><div><span class="eyebrow ink"><i class="eyebrow-dot ink"></i>结案报告 · CASE CLOSED</span><h2>' +
@@ -4247,6 +4286,7 @@
         '</div></div><div class="report-stats">' +
         statHtml +
         "</div></aside></div>" +
+        eggHtml +
         '<footer class="report-actions"><button type="button" class="btn btn-ink" data-action="close-modal">继续看看案卷' +
         icon("arrow-right") +
         '</button><a class="btn btn-outline-ink" href="#/">返回案卷大厅</a></footer>' +

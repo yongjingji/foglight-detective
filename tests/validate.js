@@ -12,6 +12,15 @@ const PROJECT_ROOT = path.join(__dirname, "..");
 const errors = [];
 const warnings = [];
 const CATEGORIES = ["物证", "书证", "证言", "观察"];
+const EGG_TRIGGERS = [
+  "solve",
+  "allEvidence",
+  "allKeyEvidence",
+  "allChallenges",
+  "sRank",
+  "wrongAccusation",
+  "prematureAccusation"
+];
 
 function fail(caseId, message) {
   errors.push(`[${caseId}] ${message}`);
@@ -112,6 +121,21 @@ cases.forEach((c) => {
       if (!claimIds.has(id)) fail(cid, `质疑点 ${challenge.id} 解锁不存在的时间证言 ${id}`);
     });
   });
+  if (c.easterEggs != null) {
+    if (!Array.isArray(c.easterEggs)) {
+      fail(cid, "easterEggs 必须是数组");
+    } else {
+      checkUnique(cid, c.easterEggs.map((egg) => egg.id), "彩蛋 ID");
+      c.easterEggs.forEach((egg) => {
+        if (!egg.id || !egg.title || !egg.text) {
+          fail(cid, `彩蛋 ${egg.id || "(缺少 ID)"} 字段不完整`);
+        }
+        if (!EGG_TRIGGERS.includes(egg.trigger)) {
+          fail(cid, `彩蛋 ${egg.id} 的解锁条件未知: ${egg.trigger}`);
+        }
+      });
+    }
+  }
   if (!c.scenes.length) fail(cid, "没有现场");
   c.scenes.forEach((scene) => {
     if (!scene.intro || !scene.art || !scene.alt) fail(cid, `现场 ${scene.id} 缺少介绍或插画`);
