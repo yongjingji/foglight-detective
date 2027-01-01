@@ -14,7 +14,7 @@
 
 ## 2. 准备内容数据
 
-- 照着项目内现有两案的结构写完整案件对象：
+- 照着项目内现有案件的结构写完整案件对象：
   - 必须包含：`id`、`order`、`label`、`title`、`subtitle`、`genre`、`tagline`、`summary`、`cover`、`story`、`reward`、`timeClaims`、`challenges`、`difficulty`、`duration`、`warning`、`briefing`、`scenes`、`suspects`、`evidence`、`solution`、`hints`。
   - `easterEggs` 可选。
 - 字段的准确形状和例子见同目录 `case-schema.md`，可复制的骨架见 `templates/case-object.js`。
@@ -93,7 +93,7 @@ node tests\e2e.mjs
 
 - [ ] 所有用户提供的核心事实都保留，没有为了模板改写凶手/手法/动机/结局。
 - [ ] 所有缺失项都通过提问或明确确认补全；确认单中注明了 AI 补充的部分。
-- [ ] 新案结构与现有两案一致，没有占位符。
+- [ ] 新案结构与现有案件一致，没有占位符。
 - [ ] 每个时间证言的高亮原句都出现在嫌疑人对话中。
 - [ ] 每个谎言有且只有合适的破解证物；非凶手谎言也合理。
 - [ ] 关键证物都有提示；证物、话题、调查点全部可达。

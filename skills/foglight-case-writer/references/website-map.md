@@ -20,15 +20,15 @@ C:\Users\季永静\Documents\deepseek-harness\default-workspace\foglight-detecti
 | `assets/portraits/` | 人物立绘 SVG（目前 7 张，含林渡） |
 | `tools/build_art.py` | 用 Python 标准库生成现有全部 SVG 插画的脚本 |
 | `tests/validate.js` | 数据完整性与可达性校验；自动遍历 `FOGLIGHT_CASES` |
-| `tests/e2e.mjs` | 真实 Edge 浏览器通关回归；已有两案的完整流程；首页数量已按 `FOGLIGHT_CASES.length` 动态判断 |
+| `tests/e2e.mjs` | 真实 Edge 浏览器通关回归；目前完整覆盖前两案；首页数量已按 `FOGLIGHT_CASES.length` 动态判断 |
 | `docs/screenshots/` | README 截图 |
 | `README.md` | 给用户看的玩法、结构、扩展说明 |
 | `skills/foglight-case-writer/` | 本技能的项目内副本；安装版在用户技能目录 |
 
 ## 当前数据规模（编写前以 `js/data.js` 为准）
 
-- `FOGLIGHT_CASES` 里目前有两桩案件：`clocktower`《钟楼里的第十三声》、`gallery`《第七分钟的赝品》。
-- `FOGLIGHT_INCOMING` 里有三卷未来案卷预告：第三案《失踪的第十三位客人》、第四案《雨夜的第二封遗书》、第五案《谢幕后的第七位演员》。新案可以占用其中一卷，也可以作为全新的第 N 案。
+- 编写前用当前 `js/data.js` 核对案件数量。目前已有多桩案件，例如 `clocktower`《钟楼里的第十三声》、`gallery`《第七分钟的赝品》、`dorm317`《四只衣柜》；之后的案件以实际数据为准。
+- `FOGLIGHT_INCOMING` 里目前有三卷未来案卷预告：第四案《失踪的第十三位客人》、第五案《雨夜的第二封遗书》、第六案《谢幕后的第七位演员》。新案可以占用其中一卷，也可以作为全新的第 N 案；以当前数组为准。
 - 现有资源名称见 `assets/scenes/*.svg` 和 `assets/portraits/*.svg`；新角色尽量用能表现职业的新立绘或按要求复用/生成。
 
 ## 运行和预览
@@ -99,4 +99,4 @@ C:\Users\季永静\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\n
 
 ## 测试档案
 
-`tests/e2e.mjs` 的默认流程会完整通关现有两案，不一定会自动游玩新加的案件。`tests/validate.js` 会自动校验 `FOGLIGHT_CASES` 里的每一案。新案至少要过 `validate.js`；如果希望更强的回归保障，可仿照现有 E2E 为它增加针对性的检查，或至少人工试玩完整流程。
+`tests/e2e.mjs` 的默认流程目前会完整通关前两案，不一定会自动游玩新加的案件。`tests/validate.js` 会自动校验 `FOGLIGHT_CASES` 里的每一案。新案至少要过 `validate.js`；如果希望更强的回归保障，可仿照现有 E2E 为它增加针对性的检查，或至少人工试玩完整流程。
